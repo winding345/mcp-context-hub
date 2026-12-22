@@ -1,0 +1,1291 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MCP Context Hub — Rules · Skills · Knowledge</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --bg-elev: #121722;
+      --bg-card: #161c2a;
+      --bg-hover: #1d2538;
+      --bg-input: #0e131d;
+      --border: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(148, 163, 184, 0.28);
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      --accent: #6366f1;
+      --accent-hover: #818cf8;
+      --accent-soft: rgba(99, 102, 241, 0.14);
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+
+      --c-rule: #f43f5e;
+      --c-rule-bg: rgba(244, 63, 94, 0.14);
+      --c-skill: #10b981;
+      --c-skill-bg: rgba(16, 185, 129, 0.14);
+      --c-fact: #3b82f6;
+      --c-fact-bg: rgba(59, 130, 246, 0.14);
+      --c-decision: #a855f7;
+      --c-decision-bg: rgba(168, 85, 247, 0.14);
+      --c-pitfall: #f59e0b;
+      --c-pitfall-bg: rgba(245, 158, 11, 0.14);
+
+      --radius: 12px;
+      --radius-sm: 8px;
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --font-mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    [data-theme="light"] {
+      --bg: #f6f8fb;
+      --bg-elev: #ffffff;
+      --bg-card: #ffffff;
+      --bg-hover: #f1f5f9;
+      --bg-input: #f8fafc;
+      --border: rgba(15, 23, 42, 0.09);
+      --border-strong: rgba(15, 23, 42, 0.18);
+      --text: #0f172a;
+      --text-muted: #475569;
+      --text-dim: #94a3b8;
+      --accent: #4f46e5;
+      --accent-hover: #4338ca;
+      --accent-soft: rgba(79, 70, 229, 0.10);
+      --shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; font-family: var(--font-sans); background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+    button, input, select, textarea { font-family: inherit; font-size: inherit; color: inherit; }
+    button { cursor: pointer; border: none; background: none; }
+
+    /* App Shell */
+    .shell { display: flex; height: 100vh; overflow: hidden; }
+    .sidebar {
+      width: 256px; flex-shrink: 0; background: var(--bg-elev);
+      border-right: 1px solid var(--border); display: flex; flex-direction: column;
+      padding: 18px 14px; gap: 18px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px; }
+    .brand-icon {
+      width: 36px; height: 36px; border-radius: 10px; flex-shrink: 0;
+      background: linear-gradient(135deg, #6366f1, #8b5cf6 55%, #06b6d4);
+      display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 12px; letter-spacing: 0.03em;
+      box-shadow: 0 4px 14px rgba(99, 102, 241, 0.35);
+    }
+    .brand-text h1 { font-size: 15px; font-weight: 700; letter-spacing: -0.02em; }
+    .brand-text span { font-size: 11px; color: var(--text-muted); display: block; margin-top: -1px; }
+
+    .nav { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+    .nav-item {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 9px 12px; border-radius: var(--radius-sm); color: var(--text-muted);
+      font-weight: 500; transition: all 0.15s ease; text-align: left;
+    }
+    .nav-item:hover { background: var(--bg-hover); color: var(--text); }
+    .nav-item.active { background: var(--accent-soft); color: var(--accent-hover); font-weight: 600; }
+    [data-theme="light"] .nav-item.active { color: var(--accent); }
+    .nav-left { display: flex; align-items: center; gap: 10px; }
+    .nav-badge {
+      font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px;
+      background: var(--bg-hover); color: var(--text-muted);
+    }
+    .nav-item.active .nav-badge { background: var(--accent); color: #fff; }
+
+    .sidebar-foot {
+      border-top: 1px solid var(--border); padding-top: 14px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .status-pill {
+      display: flex; align-items: center; gap: 8px; font-size: 12px;
+      color: var(--text-muted); padding: 6px 10px; border-radius: var(--radius-sm);
+      background: var(--bg-input); border: 1px solid var(--border);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #10b981; box-shadow: 0 0 8px #10b981; }
+    .theme-row { display: flex; gap: 8px; }
+    .btn-subtle {
+      flex: 1; padding: 7px 10px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border); background: var(--bg-card);
+      color: var(--text-muted); font-size: 12px; font-weight: 500;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      transition: all 0.15s ease;
+    }
+    .btn-subtle:hover { border-color: var(--border-strong); color: var(--text); background: var(--bg-hover); }
+
+    /* Main Content */
+    .main { flex: 1; overflow-y: auto; padding: 26px 32px 48px; }
+    .container { max-width: 1240px; margin: 0 auto; }
+    .page-header {
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 16px; margin-bottom: 22px;
+    }
+    .page-title h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+    .page-title p { color: var(--text-muted); font-size: 13px; margin-top: 2px; }
+    .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+    .btn {
+      padding: 8px 14px; border-radius: var(--radius-sm); font-weight: 600; font-size: 13px;
+      display: inline-flex; align-items: center; gap: 7px; transition: all 0.15s ease;
+      border: 1px solid transparent;
+    }
+    .btn-primary { background: var(--accent); color: #fff; box-shadow: 0 4px 12px rgba(99, 102, 241, 0.28); }
+    .btn-primary:hover { background: var(--accent-hover); transform: translateY(-1px); }
+    .btn-outline { border-color: var(--border-strong); background: var(--bg-card); color: var(--text); }
+    .btn-outline:hover { background: var(--bg-hover); }
+    .btn-danger { background: rgba(244, 63, 94, 0.14); color: #f43f5e; border-color: rgba(244, 63, 94, 0.25); }
+    .btn-danger:hover { background: #f43f5e; color: #fff; }
+    .btn-sm { padding: 5px 10px; font-size: 12px; }
+
+    /* KPI Strip */
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; margin-bottom: 22px; }
+    .kpi {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 15px 18px; display: flex; flex-direction: column; gap: 4px;
+    }
+    .kpi-label { font-size: 12px; color: var(--text-muted); font-weight: 500; }
+    .kpi-val { font-size: 24px; font-weight: 700; letter-spacing: -0.03em; }
+    .kpi-sub { font-size: 11px; color: var(--text-dim); }
+
+    /* Filter Bar */
+    .toolbar {
+      display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+      margin-bottom: 18px; padding: 12px 14px; background: var(--bg-elev);
+      border: 1px solid var(--border); border-radius: var(--radius);
+    }
+    .search-wrap { position: relative; flex: 1; min-width: 220px; }
+    .search-wrap input {
+      width: 100%; padding: 8px 12px 8px 34px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border); background: var(--bg-input); outline: none;
+    }
+    .search-wrap input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .search-icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--text-dim); pointer-events: none; }
+
+    .pills { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .pill {
+      padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 500;
+      border: 1px solid var(--border); background: var(--bg-card); color: var(--text-muted);
+      transition: all 0.15s;
+    }
+    .pill:hover { border-color: var(--border-strong); color: var(--text); }
+    .pill.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    select.select-ctrl {
+      padding: 7px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border);
+      background: var(--bg-input); outline: none; font-size: 13px;
+    }
+
+    /* Asset Cards */
+    .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
+    .asset-card {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 16px 18px; display: flex; flex-direction: column; gap: 10px;
+      cursor: pointer; transition: all 0.16s ease; position: relative;
+    }
+    .asset-card:hover { border-color: var(--accent); transform: translateY(-2px); box-shadow: var(--shadow); }
+    .asset-card.archived { opacity: 0.65; }
+    .card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+      padding: 2px 8px; border-radius: 6px;
+    }
+    .badge-rule { background: var(--c-rule-bg); color: var(--c-rule); }
+    .badge-skill { background: var(--c-skill-bg); color: var(--c-skill); }
+    .badge-fact { background: var(--c-fact-bg); color: var(--c-fact); }
+    .badge-decision { background: var(--c-decision-bg); color: var(--c-decision); }
+    .badge-pitfall { background: var(--c-pitfall-bg); color: var(--c-pitfall); }
+    .badge-muted { background: var(--bg-hover); color: var(--text-muted); text-transform: none; font-weight: 500; }
+
+    .card-title { font-size: 15px; font-weight: 650; line-height: 1.35; color: var(--text); }
+    .card-summary {
+      font-size: 13px; color: var(--text-muted); display: -webkit-box;
+      -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    }
+    .chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      font-size: 11px; padding: 2px 7px; border-radius: 5px;
+      background: var(--bg-input); border: 1px solid var(--border); color: var(--text-muted);
+      font-family: var(--font-mono);
+    }
+    .chip-trigger { border-color: rgba(16, 185, 129, 0.35); color: var(--c-skill); background: var(--c-skill-bg); }
+    .card-foot {
+      margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--text-dim);
+    }
+
+    /* Tables & Panels */
+    .panel {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 18px 20px; margin-bottom: 18px;
+    }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; gap: 12px; flex-wrap: wrap; }
+    .panel-head h3 { font-size: 15px; font-weight: 650; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 11px 12px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-dim); font-weight: 600; }
+    tr:last-child td { border-bottom: none; }
+
+    /* Snapshots Grid */
+    .snap-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .snap-card {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 18px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .snap-card.highlight { border-color: var(--accent); background: linear-gradient(180deg, var(--accent-soft), var(--bg-card) 55%); }
+    .diff-item {
+      border: 1px solid var(--border); border-radius: var(--radius-sm);
+      padding: 14px; margin-bottom: 12px; background: var(--bg-elev);
+    }
+    .diff-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
+    .diff-box {
+      background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-sm);
+      padding: 10px 12px; font-family: var(--font-mono); font-size: 12px;
+      white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow-y: auto;
+    }
+    .diff-box.old { border-left: 3px solid #f43f5e; }
+    .diff-box.new { border-left: 3px solid #10b981; }
+
+    /* Form Controls */
+    .form-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    .form-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+    .form-field label { font-size: 12px; font-weight: 600; color: var(--text-muted); }
+    .form-field input, .form-field select, .form-field textarea {
+      width: 100%; padding: 9px 12px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border); background: var(--bg-input); outline: none;
+    }
+    .form-field input:focus, .form-field select:focus, .form-field textarea:focus {
+      border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+    .form-field textarea { min-height: 180px; resize: vertical; font-family: var(--font-mono); font-size: 13px; line-height: 1.55; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.72); backdrop-filter: blur(4px);
+      display: none; align-items: center; justify-content: center; z-index: 100; padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%; max-width: 860px; max-height: 90vh; background: var(--bg-elev);
+      border: 1px solid var(--border-strong); border-radius: 14px; box-shadow: var(--shadow);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .modal-head {
+      padding: 16px 22px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .modal-body { padding: 20px 22px; overflow-y: auto; flex: 1; }
+    .modal-foot {
+      padding: 14px 22px; border-top: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+
+    /* Markdown Preview */
+    .md-preview {
+      padding: 16px 18px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border); background: var(--bg-input);
+      min-height: 180px; line-height: 1.7;
+    }
+    .md-preview h1, .md-preview h2, .md-preview h3 { margin: 12px 0 6px; font-weight: 700; }
+    .md-preview h2 { font-size: 16px; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+    .md-preview p { margin: 6px 0; }
+    .md-preview ul, .md-preview ol { padding-left: 20px; margin: 6px 0; }
+    .md-preview code {
+      font-family: var(--font-mono); font-size: 12px; padding: 2px 5px;
+      border-radius: 4px; background: var(--bg-hover); color: var(--accent-hover);
+    }
+    .md-preview pre {
+      background: #090d16; color: #e2e8f0; padding: 12px 14px; border-radius: 8px;
+      overflow-x: auto; margin: 8px 0; border: 1px solid var(--border);
+    }
+    .md-preview pre code { background: none; color: inherit; padding: 0; }
+    .md-preview blockquote { border-left: 3px solid var(--accent); padding-left: 12px; color: var(--text-muted); margin: 8px 0; }
+
+    pre.code-out {
+      background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-sm);
+      padding: 14px; font-family: var(--font-mono); font-size: 12px; overflow-x: auto;
+      max-height: 380px; white-space: pre-wrap; word-break: break-word;
+    }
+
+    .tabs { display: inline-flex; background: var(--bg-input); padding: 3px; border-radius: 8px; border: 1px solid var(--border); gap: 3px; }
+    .tab-btn { padding: 5px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
+    .tab-btn.active { background: var(--bg-card); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
+
+    .empty { text-align: center; padding: 52px 20px; color: var(--text-muted); }
+    .empty h3 { color: var(--text); margin-bottom: 6px; font-size: 16px; }
+
+    .toast-stack { position: fixed; right: 22px; bottom: 22px; display: flex; flex-direction: column; gap: 8px; z-index: 200; }
+    .toast {
+      padding: 10px 16px; border-radius: 10px; background: var(--bg-card);
+      border: 1px solid var(--border-strong); box-shadow: var(--shadow);
+      font-size: 13px; font-weight: 500; animation: slideIn 0.2s ease;
+    }
+    .toast.ok { border-left: 4px solid #10b981; }
+    .toast.err { border-left: 4px solid #f43f5e; }
+    @keyframes slideIn { from { transform: translateY(10px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+
+    .view { display: none; }
+    .view.active { display: block; }
+
+    @media (max-width: 860px) {
+      .shell { flex-direction: column; }
+      .sidebar { width: 100%; height: auto; border-right: none; border-bottom: 1px solid var(--border); padding: 12px; }
+      .nav { flex-direction: row; overflow-x: auto; }
+      .sidebar-foot { display: none; }
+      .main { padding: 18px 16px; }
+      .form-grid, .diff-cols { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="shell">
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-icon">CTX</div>
+      <div class="brand-text">
+        <h1>MCP Context Hub</h1>
+        <span>Rules · Skills · Knowledge</span>
+      </div>
+    </div>
+
+    <nav class="nav">
+      <button class="nav-item active" data-view="assets" onclick="switchView('assets')">
+        <span class="nav-left">📚 上下文资产</span>
+        <span class="nav-badge" id="badge-assets">0</span>
+      </button>
+      <button class="nav-item" data-view="inbox" onclick="switchView('inbox')">
+        <span class="nav-left">📥 异步收件箱</span>
+        <span class="nav-badge" id="badge-inbox">0</span>
+      </button>
+      <button class="nav-item" data-view="snapshots" onclick="switchView('snapshots')">
+        <span class="nav-left">🕒 快照与备份</span>
+        <span class="nav-badge" id="badge-snap">2表</span>
+      </button>
+      <button class="nav-item" data-view="playground" onclick="switchView('playground')">
+        <span class="nav-left">⚡ MCP 调试台</span>
+        <span class="nav-badge">5</span>
+      </button>
+      <button class="nav-item" data-view="system" onclick="switchView('system')">
+        <span class="nav-left">⚙️ 系统与接入</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div class="status-pill">
+        <span class="dot" id="status-dot"></span>
+        <span id="status-text">连接中...</span>
+      </div>
+      <div class="theme-row">
+        <button class="btn-subtle" onclick="toggleTheme()" id="theme-btn">☀️ 切换主题</button>
+        <button class="btn-subtle" onclick="refreshAll()">↻ 刷新</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Workspace -->
+  <main class="main">
+    <div class="container">
+
+      <!-- VIEW 1: ASSETS -->
+      <section id="view-assets" class="view active">
+        <div class="page-header">
+          <div class="page-title">
+            <h2>上下文资产库</h2>
+            <p>统一管理多 Agent 共享的规则红线（Rule）、技能与本地脚本（Skill）及长期知识（Fact / Decision / Pitfall）</p>
+          </div>
+          <div class="actions">
+            <button class="btn btn-outline" onclick="openInboxQuickModal()">📥 模拟 AI 投稿</button>
+            <button class="btn btn-primary" onclick="openAssetModal(null)">＋ 新建资产</button>
+          </div>
+        </div>
+
+        <div class="kpi-grid" id="kpi-grid"></div>
+
+        <div class="toolbar">
+          <div class="search-wrap">
+            <span class="search-icon">🔍</span>
+            <input id="asset-search" type="text" placeholder="搜索标题、摘要、正文、标签或 Skill 触发器..." oninput="debouncedLoadAssets()" />
+          </div>
+          <div class="pills" id="type-pills">
+            <button class="pill active" data-type="all" onclick="setTypeFilter('all')">全部</button>
+            <button class="pill" data-type="rule" onclick="setTypeFilter('rule')">Rule</button>
+            <button class="pill" data-type="skill" onclick="setTypeFilter('skill')">Skill</button>
+            <button class="pill" data-type="fact" onclick="setTypeFilter('fact')">Fact</button>
+            <button class="pill" data-type="decision" onclick="setTypeFilter('decision')">Decision</button>
+            <button class="pill" data-type="pitfall" onclick="setTypeFilter('pitfall')">Pitfall</button>
+          </div>
+          <select class="select-ctrl" id="domain-filter" onchange="loadAssets()">
+            <option value="all">全部域 (Domains)</option>
+          </select>
+          <select class="select-ctrl" id="status-filter" onchange="loadAssets()">
+            <option value="active">生效中 (Active)</option>
+            <option value="archived">已归档 (Archived)</option>
+            <option value="all">全部状态</option>
+          </select>
+        </div>
+
+        <div id="asset-grid" class="card-grid"></div>
+      </section>
+
+      <!-- VIEW 2: INBOX -->
+      <section id="view-inbox" class="view">
+        <div class="page-header">
+          <div class="page-title">
+            <h2>异步收件箱（Inbox Queue）</h2>
+            <p>AI 通过 <code>ctx_submit</code> 提交的原始记录会先落盘至此，由后台独立线程异步分类并写入资产表</p>
+          </div>
+          <div class="actions">
+            <button class="btn btn-outline" onclick="loadInbox()">↻ 刷新队列</button>
+            <button class="btn btn-primary" onclick="openInboxQuickModal()">＋ 手动投稿测试</button>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div class="pills" id="inbox-pills">
+            <button class="pill active" data-istatus="all" onclick="setInboxFilter('all')">全部</button>
+            <button class="pill" data-istatus="pending" onclick="setInboxFilter('pending')">等待处理</button>
+            <button class="pill" data-istatus="done" onclick="setInboxFilter('done')">已入库</button>
+            <button class="pill" data-istatus="ignored" onclick="setInboxFilter('ignored')">已忽略</button>
+            <button class="pill" data-istatus="failed" onclick="setInboxFilter('failed')">失败</button>
+          </div>
+        </div>
+
+        <div class="panel" style="padding:0; overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:105px;">状态</th>
+                <th style="width:110px;">域 / 来源</th>
+                <th>原始内容</th>
+                <th style="width:240px;">后台分类结果</th>
+                <th style="width:155px;">操作</th>
+              </tr>
+            </thead>
+            <tbody id="inbox-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- VIEW 3: SNAPSHOTS -->
+      <section id="view-snapshots" class="view">
+        <div class="page-header">
+          <div class="page-title">
+            <h2>滚动快照与 JSON 迁移</h2>
+            <p>内置 <code>assets_bak_latest</code> 与 <code>assets_bak_prev</code> 两张同构备份表，每日闲时自动滚动，支持单条/整表秒级回滚</p>
+          </div>
+          <div class="actions">
+            <button class="btn btn-outline" onclick="exportJson()">⬇️ 导出 JSON</button>
+            <button class="btn btn-outline" onclick="document.getElementById('import-file').click()">⬆️ 导入 JSON</button>
+            <input type="file" id="import-file" accept=".json" style="display:none;" onchange="handleImportJson(event)" />
+            <button class="btn btn-primary" onclick="runSnapshot(false)">📸 立即打快照</button>
+          </div>
+        </div>
+
+        <div class="snap-grid" id="snap-cards"></div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3>与备份表差异对比（Diff）</h3>
+            <div class="actions">
+              <div class="tabs">
+                <button class="tab-btn active" id="diff-tab-latest" onclick="loadDiff('latest')">对比 Latest 快照</button>
+                <button class="tab-btn" id="diff-tab-prev" onclick="loadDiff('prev')">对比 Prev 快照</button>
+              </div>
+              <button class="btn btn-danger btn-sm" onclick="restoreFullTable()">↩️ 整表回滚至当前选定快照</button>
+            </div>
+          </div>
+          <div id="diff-container"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: MCP PLAYGROUND -->
+      <section id="view-playground" class="view">
+        <div class="page-header">
+          <div class="page-title">
+            <h2>MCP 调试台</h2>
+            <p>在浏览器中直接模拟 AI 调用 <code>/mcp</code> 提供的 5 个标准工具，验证多层召回与异步入库</p>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="form-grid">
+            <div class="form-field">
+              <label>选择 MCP 工具</label>
+              <select id="mcp-tool-select" onchange="fillMcpPreset()"></select>
+            </div>
+            <div class="form-field">
+              <label>工具说明</label>
+              <div id="mcp-tool-desc" style="font-size:12px; color:var(--text-muted); padding:8px 0;"></div>
+            </div>
+          </div>
+          <div class="form-field">
+            <label>调用参数（JSON Arguments）</label>
+            <textarea id="mcp-args" style="min-height:120px;"></textarea>
+          </div>
+          <div class="actions">
+            <button class="btn btn-primary" onclick="runMcpTest()">▶ 发送 MCP 调用</button>
+            <button class="btn btn-outline" onclick="copyMcpResult()">📋 复制响应</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3>MCP 返回结果</h3>
+            <span id="mcp-status-badge" class="badge badge-muted">等待执行</span>
+          </div>
+          <pre id="mcp-output" class="code-out">{ "hint": "点击上方按钮执行实时测试..." }</pre>
+        </div>
+      </section>
+
+      <!-- VIEW 5: SYSTEM -->
+      <section id="view-system" class="view">
+        <div class="page-header">
+          <div class="page-title">
+            <h2>系统配置与多端接入指南</h2>
+            <p>查看当前运行参数，复制 MCP 客户端配置到 Claude Code、Codex、Cursor 等任意支持 MCP HTTP 的工具</p>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3>当前运行环境</h3>
+            <button class="btn btn-outline btn-sm" onclick="triggerScanner()">🔎 手动触发一次会话扫描</button>
+          </div>
+          <div id="sys-config-grid" class="kpi-grid" style="margin-bottom:0;"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3>可选访问令牌（Bearer Token）</h3>
+          </div>
+          <p style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">仅当你在 <code>.env</code> 中配置了 <code>API_TOKEN</code> 时需要填写，保存在当前浏览器本地。</p>
+          <div style="display:flex; gap:10px; max-width:480px;">
+            <input id="token-input" type="password" placeholder="输入 API_TOKEN（留空表示无鉴权）" style="flex:1; padding:8px 12px; border-radius:8px; border:1px solid var(--border); background:var(--bg-input);" />
+            <button class="btn btn-primary btn-sm" onclick="saveToken()">保存令牌</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3>MCP 客户端通用接入配置（Streamable HTTP）</h3>
+            <button class="btn btn-outline btn-sm" onclick="copyClientSnippet()">📋 复制配置</button>
+          </div>
+          <pre id="mcp-client-snippet" class="code-out"></pre>
+        </div>
+      </section>
+
+    </div>
+  </main>
+</div>
+
+<!-- Asset Create/Edit Modal -->
+<div class="modal-backdrop" id="asset-modal">
+  <div class="modal">
+    <div class="modal-head">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <h3 id="modal-title">新建资产</h3>
+        <span id="modal-id-badge" class="chip" style="display:none;"></span>
+      </div>
+      <div style="display:flex; align-items:center; gap:10px;">
+        <div class="tabs">
+          <button class="tab-btn active" id="tab-edit" onclick="setEditorMode('edit')">编辑</button>
+          <button class="tab-btn" id="tab-preview" onclick="setEditorMode('preview')">Markdown 预览</button>
+        </div>
+        <button class="btn btn-outline btn-sm" onclick="closeModal('asset-modal')">✕</button>
+      </div>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="form-field">
+          <label>资产类型 (Type)</label>
+          <select id="f-type">
+            <option value="rule">rule — 规范 / 红线</option>
+            <option value="skill">skill — SOP 技能 / 本地脚本用法</option>
+            <option value="fact">fact — 客观事实</option>
+            <option value="decision">decision — 架构决策 (ADR)</option>
+            <option value="pitfall">pitfall — 踩坑与排障</option>
+          </select>
+        </div>
+        <div class="form-field">
+          <label>归属域 (Domain)</label>
+          <input id="f-domain" type="text" placeholder="global 或具体项目名" />
+        </div>
+      </div>
+
+      <div class="form-field">
+        <label>标题 (Title)</label>
+        <input id="f-title" type="text" placeholder="简明扼要的资产标题" />
+      </div>
+
+      <div class="form-field">
+        <label>一句话摘要 (Summary — AI 搜索卡片优先读取)</label>
+        <input id="f-summary" type="text" placeholder="50~150 字核心结论（留空将自动从正文截取）" />
+      </div>
+
+      <div class="form-grid">
+        <div class="form-field">
+          <label>标签 (Tags，逗号分隔)</label>
+          <input id="f-tags" type="text" placeholder="docker, timeout, python" />
+        </div>
+        <div class="form-field">
+          <label>触发器 (Triggers — 专供 Skill 路由，逗号分隔)</label>
+          <input id="f-triggers" type="text" placeholder="*.csv, 合并csv, deploy" />
+        </div>
+      </div>
+
+      <div class="form-field" id="editor-wrap">
+        <label>正文内容 (Markdown)</label>
+        <textarea id="f-content" placeholder="支持 Markdown 语法，Skill 可填写脚本路径、命令模板与注意事项..."></textarea>
+      </div>
+      <div class="form-field" id="preview-wrap" style="display:none;">
+        <label>Markdown 渲染预览</label>
+        <div id="md-preview-box" class="md-preview"></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-outline btn-sm" id="btn-toggle-archive" style="display:none;" onclick="toggleArchiveCurrent()">归档</button>
+        <button class="btn btn-danger btn-sm" id="btn-delete-asset" style="display:none;" onclick="deleteCurrentAsset()">删除</button>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-outline" onclick="closeModal('asset-modal')">取消</button>
+        <button class="btn btn-primary" onclick="saveAsset()">保存资产</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Quick Inbox Submit Modal -->
+<div class="modal-backdrop" id="inbox-modal">
+  <div class="modal" style="max-width:620px;">
+    <div class="modal-head">
+      <h3>模拟 AI 异步投稿（ctx_submit）</h3>
+      <button class="btn btn-outline btn-sm" onclick="closeModal('inbox-modal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="form-field">
+          <label>目标域 (Domain)</label>
+          <input id="ib-domain" type="text" value="global" />
+        </div>
+        <div class="form-field">
+          <label>建议类型（可选，不填则由后台自动判定）</label>
+          <select id="ib-type">
+            <option value="">自动识别 (Auto)</option>
+            <option value="rule">rule</option>
+            <option value="skill">skill</option>
+            <option value="fact">fact</option>
+            <option value="decision">decision</option>
+            <option value="pitfall">pitfall</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-field">
+        <label>标题提示（可选）</label>
+        <input id="ib-title" type="text" placeholder="留空由后台线程自动提取" />
+      </div>
+      <div class="form-field">
+        <label>原始素材内容（至少 10 个字符）</label>
+        <textarea id="ib-content" placeholder="粘贴一段大白话经验、踩坑过程或本地脚本用法，提交后立即进入异步队列..."></textarea>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <span style="font-size:12px; color:var(--text-muted);">提交后会由后台线程异步分类入库</span>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-outline" onclick="closeModal('inbox-modal')">取消</button>
+        <button class="btn btn-primary" onclick="submitQuickInbox()">投递至队列</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast-stack" id="toasts"></div>
+
+<script>
+const state = {
+  view: "assets",
+  typeFilter: "all",
+  inboxFilter: "all",
+  diffTarget: "latest",
+  editingAsset: null,
+  assets: [],
+  mcpTools: [],
+  overview: null,
+  token: localStorage.getItem("mcp_context_hub_token") || "",
+};
+
+const MCP_PRESETS = {
+  ctx_get_rules: { domain: "global" },
+  ctx_match_skills: { query: "合并csv", file_paths: ["report.csv"], domain: "global", limit: 5 },
+  ctx_search: { query: "SQLite WAL", domain: "backend", limit: 5 },
+  ctx_read: { id: "" },
+  ctx_submit: {
+    domain: "backend",
+    raw_content: "踩坑记录：MySQL 8.0 使用 pymysql 连接池时需设置 pool_recycle=3600，避免 8 小时 wait_timeout 断开报错。",
+    source: "playground",
+  },
+};
+
+function apiHeaders() {
+  const h = { "Content-Type": "application/json" };
+  if (state.token) h["Authorization"] = "Bearer " + state.token;
+  return h;
+}
+
+async function apiFetch(url, opts = {}) {
+  const res = await fetch(url, { ...opts, headers: { ...apiHeaders(), ...(opts.headers || {}) } });
+  if (!res.ok) {
+    let msg = res.statusText;
+    try { const d = await res.json(); msg = d.detail || d.error || JSON.stringify(d); } catch {}
+    throw new Error(msg);
+  }
+  return res.json();
+}
+
+function toast(msg, type = "ok") {
+  const box = document.getElementById("toasts");
+  const el = document.createElement("div");
+  el.className = "toast " + type;
+  el.textContent = msg;
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 3400);
+}
+
+function esc(str) {
+  return String(str ?? "").replace(/[&<>"']/g, s => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[s]));
+}
+
+function fmtTime(iso) {
+  if (!iso) return "—";
+  return iso.replace("T", " ").slice(0, 19);
+}
+
+function renderMarkdown(md) {
+  let s = esc(md || "");
+  s = s.replace(/```(\w*)\n([\s\S]*?)```/g, (_, _lang, code) => `<pre><code>${code}</code></pre>`);
+  s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+  s = s.replace(/^### (.+)$/gm, "<h3>$1</h3>");
+  s = s.replace(/^## (.+)$/gm, "<h2>$1</h2>");
+  s = s.replace(/^# (.+)$/gm, "<h1>$1</h1>");
+  s = s.replace(/^&gt; (.+)$/gm, "<blockquote>$1</blockquote>");
+  s = s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  s = s.replace(/^- (.+)$/gm, "<li>$1</li>");
+  s = s.replace(/(<li>.*<\/li>\n?)+/g, m => `<ul>${m}</ul>`);
+  s = s.replace(/\n{2,}/g, "</p><p>");
+  return `<p>${s}</p>`.replace(/<p><(h\d|pre|ul|blockquote)/g, "<$1").replace(/<\/(h\d|pre|ul|blockquote)><\/p>/g, "</$1>");
+}
+
+/* Theme */
+function initTheme() {
+  const saved = localStorage.getItem("mcp_context_hub_theme") || "dark";
+  document.documentElement.setAttribute("data-theme", saved);
+  document.getElementById("theme-btn").textContent = saved === "dark" ? "☀️ 浅色模式" : "🌙 深色模式";
+}
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute("data-theme");
+  const next = cur === "dark" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", next);
+  localStorage.setItem("mcp_context_hub_theme", next);
+  document.getElementById("theme-btn").textContent = next === "dark" ? "☀️ 浅色模式" : "🌙 深色模式";
+}
+
+/* Navigation */
+function switchView(view) {
+  state.view = view;
+  document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + view));
+  document.querySelectorAll(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.view === view));
+  if (view === "assets") loadAssets();
+  if (view === "inbox") loadInbox();
+  if (view === "snapshots") { loadSnapshots(); loadDiff(state.diffTarget); }
+  if (view === "playground") loadMcpTools();
+  if (view === "system") renderSystemView();
+}
+
+async function loadOverview() {
+  try {
+    const data = await apiFetch("/api/overview");
+    state.overview = data;
+    document.getElementById("badge-assets").textContent = data.counts.active_assets;
+    document.getElementById("badge-inbox").textContent = data.counts.inbox_total;
+    document.getElementById("status-dot").style.background = "#10b981";
+    document.getElementById("status-text").textContent =
+      `${data.config.db_dialect.toUpperCase()} · ${data.config.ai_enabled ? "AI 分类" : "规则分类"}`;
+
+    const bt = data.index.by_type || {};
+    document.getElementById("kpi-grid").innerHTML = `
+      <div class="kpi"><span class="kpi-label">生效资产</span><span class="kpi-val">${data.counts.active_assets}</span><span class="kpi-sub">已归档 ${data.counts.archived_assets} 条</span></div>
+      <div class="kpi"><span class="kpi-label">规则红线 (Rule)</span><span class="kpi-val" style="color:var(--c-rule)">${bt.rule || 0}</span><span class="kpi-sub">按域直出推送</span></div>
+      <div class="kpi"><span class="kpi-label">技能与脚本 (Skill)</span><span class="kpi-val" style="color:var(--c-skill)">${bt.skill || 0}</span><span class="kpi-sub">意图与文件路由</span></div>
+      <div class="kpi"><span class="kpi-label">知识与避坑</span><span class="kpi-val" style="color:var(--c-fact)">${(bt.fact || 0) + (bt.decision || 0) + (bt.pitfall || 0)}</span><span class="kpi-sub">Fact / Decision / Pitfall</span></div>
+      <div class="kpi"><span class="kpi-label">异步队列已处理</span><span class="kpi-val">${data.counts.worker_processed}</span><span class="kpi-sub">排队中 ${data.counts.worker_queue} 条</span></div>
+    `;
+    renderSystemView();
+  } catch (e) {
+    document.getElementById("status-dot").style.background = "#f43f5e";
+    document.getElementById("status-text").textContent = "连接异常";
+  }
+}
+
+/* Assets */
+let searchTimer = null;
+function debouncedLoadAssets() {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(loadAssets, 180);
+}
+function setTypeFilter(t) {
+  state.typeFilter = t;
+  document.querySelectorAll("#type-pills .pill").forEach(p => p.classList.toggle("active", p.dataset.type === t));
+  loadAssets();
+}
+
+async function loadAssets() {
+  try {
+    const q = document.getElementById("asset-search").value.trim();
+    const domain = document.getElementById("domain-filter").value;
+    const status = document.getElementById("status-filter").value;
+    const params = new URLSearchParams({ status, domain, type: state.typeFilter });
+    if (q) params.set("q", q);
+    const data = await apiFetch("/api/assets?" + params.toString());
+    state.assets = data.items;
+
+    const sel = document.getElementById("domain-filter");
+    const curVal = sel.value;
+    sel.innerHTML = `<option value="all">全部域 (Domains)</option>` +
+      data.domains.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join("");
+    sel.value = [...sel.options].some(o => o.value === curVal) ? curVal : "all";
+
+    const grid = document.getElementById("asset-grid");
+    if (!data.items.length) {
+      grid.innerHTML = `<div class="empty" style="grid-column:1/-1;"><h3>暂无匹配的资产</h3><p>点击右上角「新建资产」或让 AI 调用 <code>ctx_submit</code> 写入第一条记录。</p></div>`;
+      return;
+    }
+
+    grid.innerHTML = data.items.map(it => {
+      const tagsHtml = (it.tags || []).slice(0, 4).map(t => `<span class="chip">#${esc(t)}</span>`).join("");
+      const trigHtml = (it.triggers || []).slice(0, 3).map(t => `<span class="chip chip-trigger">⚡ ${esc(t)}</span>`).join("");
+      return `
+        <div class="asset-card ${it.status === "archived" ? "archived" : ""}" onclick="openAssetById('${esc(it.id)}')">
+          <div class="card-top">
+            <span class="badge badge-${esc(it.type)}">${esc(it.type)}</span>
+            <span class="badge badge-muted">${esc(it.domain)}${it.status === "archived" ? " · archived" : ""}</span>
+          </div>
+          <div class="card-title">${esc(it.title)}</div>
+          <div class="card-summary">${esc(it.summary || it.content.slice(0, 120))}</div>
+          <div class="chip-row">${trigHtml}${tagsHtml}</div>
+          <div class="card-foot">
+            <span>ID: ${esc(it.id)} · ${esc(it.source)}</span>
+            <span>${fmtTime(it.updated_at)}</span>
+          </div>
+        </div>
+      `;
+    }).join("");
+  } catch (e) {
+    toast("加载资产失败: " + e.message, "err");
+  }
+}
+
+function openAssetById(id) {
+  const found = state.assets.find(a => a.id === id);
+  if (found) openAssetModal(found);
+  else apiFetch("/api/assets/" + id).then(openAssetModal).catch(e => toast(e.message, "err"));
+}
+
+function openAssetModal(asset) {
+  state.editingAsset = asset;
+  setEditorMode("edit");
+  const isNew = !asset;
+  document.getElementById("modal-title").textContent = isNew ? "新建资产" : "编辑资产";
+  const idBadge = document.getElementById("modal-id-badge");
+  idBadge.style.display = isNew ? "none" : "inline-block";
+  idBadge.textContent = isNew ? "" : "ID: " + asset.id;
+
+  document.getElementById("f-type").value = asset?.type || "fact";
+  document.getElementById("f-domain").value = asset?.domain || "global";
+  document.getElementById("f-title").value = asset?.title || "";
+  document.getElementById("f-summary").value = asset?.summary || "";
+  document.getElementById("f-tags").value = (asset?.tags || []).join(", ");
+  document.getElementById("f-triggers").value = (asset?.triggers || []).join(", ");
+  document.getElementById("f-content").value = asset?.content || "";
+
+  const btnArch = document.getElementById("btn-toggle-archive");
+  const btnDel = document.getElementById("btn-delete-asset");
+  btnArch.style.display = isNew ? "none" : "inline-flex";
+  btnDel.style.display = isNew ? "none" : "inline-flex";
+  if (!isNew) btnArch.textContent = asset.status === "active" ? "归档屏蔽" : "恢复生效";
+
+  document.getElementById("asset-modal").classList.add("open");
+}
+
+function setEditorMode(mode) {
+  document.getElementById("tab-edit").classList.toggle("active", mode === "edit");
+  document.getElementById("tab-preview").classList.toggle("active", mode === "preview");
+  document.getElementById("editor-wrap").style.display = mode === "edit" ? "flex" : "none";
+  document.getElementById("preview-wrap").style.display = mode === "preview" ? "flex" : "none";
+  if (mode === "preview") {
+    document.getElementById("md-preview-box").innerHTML = renderMarkdown(document.getElementById("f-content").value);
+  }
+}
+
+function closeModal(id) { document.getElementById(id).classList.remove("open"); }
+
+async function saveAsset() {
+  const payload = {
+    type: document.getElementById("f-type").value,
+    domain: document.getElementById("f-domain").value.trim() || "global",
+    title: document.getElementById("f-title").value.trim(),
+    summary: document.getElementById("f-summary").value.trim(),
+    tags: document.getElementById("f-tags").value.split(",").map(s => s.trim()).filter(Boolean),
+    triggers: document.getElementById("f-triggers").value.split(",").map(s => s.trim()).filter(Boolean),
+    content: document.getElementById("f-content").value,
+  };
+  if (!payload.title) return toast("请填写资产标题", "err");
+
+  try {
+    if (state.editingAsset) {
+      await apiFetch("/api/assets/" + state.editingAsset.id, { method: "PUT", body: JSON.stringify(payload) });
+      toast("资产已更新");
+    } else {
+      await apiFetch("/api/assets", { method: "POST", body: JSON.stringify(payload) });
+      toast("资产已创建");
+    }
+    closeModal("asset-modal");
+    refreshAll();
+  } catch (e) { toast("保存失败: " + e.message, "err"); }
+}
+
+async function toggleArchiveCurrent() {
+  if (!state.editingAsset) return;
+  const nextStatus = state.editingAsset.status === "active" ? "archived" : "active";
+  try {
+    await apiFetch("/api/assets/" + state.editingAsset.id, { method: "PUT", body: JSON.stringify({ status: nextStatus }) });
+    toast(nextStatus === "archived" ? "已归档，AI 检索将屏蔽该条目" : "已恢复为生效状态");
+    closeModal("asset-modal");
+    refreshAll();
+  } catch (e) { toast(e.message, "err"); }
+}
+
+async function deleteCurrentAsset() {
+  if (!state.editingAsset || !confirm("确认永久删除该资产？如已打快照，可在快照页恢复。")) return;
+  try {
+    await apiFetch("/api/assets/" + state.editingAsset.id, { method: "DELETE" });
+    toast("已删除");
+    closeModal("asset-modal");
+    refreshAll();
+  } catch (e) { toast(e.message, "err"); }
+}
+
+/* Inbox */
+function setInboxFilter(st) {
+  state.inboxFilter = st;
+  document.querySelectorAll("#inbox-pills .pill").forEach(p => p.classList.toggle("active", p.dataset.istatus === st));
+  loadInbox();
+}
+
+async function loadInbox() {
+  try {
+    const data = await apiFetch("/api/inbox?status=" + state.inboxFilter);
+    const tb = document.getElementById("inbox-tbody");
+    if (!data.items.length) {
+      tb.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:36px; color:var(--text-muted);">收件箱为空</td></tr>`;
+      return;
+    }
+    const statusMap = {
+      done: "badge-skill", pending: "badge-pitfall", processing: "badge-fact",
+      ignored: "badge-muted", failed: "badge-rule",
+    };
+    tb.innerHTML = data.items.map(it => `
+      <tr>
+        <td><span class="badge ${statusMap[it.status] || "badge-muted"}">${esc(it.status)}</span><div style="font-size:11px; color:var(--text-dim); margin-top:4px;">${fmtTime(it.created_at)}</div></td>
+        <td><div style="font-weight:600;">${esc(it.domain)}</div><div style="font-size:11px; color:var(--text-dim);">${esc(it.source)}</div></td>
+        <td style="max-width:420px;"><div style="white-space:pre-wrap; word-break:break-word; font-size:12.5px;">${esc(it.raw_content.slice(0, 260))}${it.raw_content.length > 260 ? "..." : ""}</div></td>
+        <td>
+          <div style="font-size:12px; color:var(--text-muted);">${esc(it.process_note || "等待后台线程处理...")}</div>
+          ${it.result_asset_id ? `<button class="btn btn-outline btn-sm" style="margin-top:6px;" onclick="openAssetById('${esc(it.result_asset_id)}')">查看资产 ${esc(it.result_asset_id)}</button>` : ""}
+        </td>
+        <td>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button class="btn btn-outline btn-sm" onclick="reprocessInbox('${esc(it.id)}')">重跑</button>
+            ${it.status !== "ignored" ? `<button class="btn btn-danger btn-sm" onclick="ignoreInbox('${esc(it.id)}')">忽略</button>` : ""}
+          </div>
+        </td>
+      </tr>
+    `).join("");
+  } catch (e) { toast("加载收件箱失败: " + e.message, "err"); }
+}
+
+function openInboxQuickModal() {
+  document.getElementById("ib-title").value = "";
+  document.getElementById("ib-content").value = "";
+  document.getElementById("inbox-modal").classList.add("open");
+}
+
+async function submitQuickInbox() {
+  const raw_content = document.getElementById("ib-content").value.trim();
+  if (raw_content.length < 10) return toast("内容至少 10 个字符", "err");
+  try {
+    await apiFetch("/api/inbox", {
+      method: "POST",
+      body: JSON.stringify({
+        domain: document.getElementById("ib-domain").value.trim() || "global",
+        suggested_type: document.getElementById("ib-type").value || null,
+        title_hint: document.getElementById("ib-title").value.trim() || null,
+        raw_content,
+        source: "dashboard",
+      }),
+    });
+    closeModal("inbox-modal");
+    toast("已投递至异步队列，后台线程处理中...");
+    setTimeout(refreshAll, 500);
+  } catch (e) { toast("投稿失败: " + e.message, "err"); }
+}
+
+async function reprocessInbox(id) {
+  await apiFetch(`/api/inbox/${id}/reprocess`, { method: "POST" });
+  toast("已重新入队");
+  setTimeout(refreshAll, 500);
+}
+async function ignoreInbox(id) {
+  await apiFetch(`/api/inbox/${id}/ignore`, { method: "POST" });
+  toast("已标记忽略");
+  loadInbox();
+}
+
+/* Snapshots */
+async function loadSnapshots() {
+  try {
+    const s = await apiFetch("/api/snapshots/status");
+    document.getElementById("snap-cards").innerHTML = `
+      <div class="snap-card highlight">
+        <span class="badge badge-fact" style="width:fit-content;">主表 · assets</span>
+        <div class="kpi-val">${s.main.count} <span style="font-size:13px; font-weight:500; color:var(--text-muted);">条记录</span></div>
+        <div class="kpi-sub">最近变更：${fmtTime(s.main.max_updated_at)}</div>
+        <div style="font-size:12px; color:${s.has_unsaved_changes ? "var(--c-pitfall)" : "var(--c-skill)"};">
+          ${s.has_unsaved_changes ? "● 相比 Latest 快照有新改动" : "✓ 与 Latest 快照一致"}
+        </div>
+      </div>
+      <div class="snap-card">
+        <span class="badge badge-skill" style="width:fit-content;">最近快照 · assets_bak_latest</span>
+        <div class="kpi-val">${s.latest.count} <span style="font-size:13px; font-weight:500; color:var(--text-muted);">条记录</span></div>
+        <div class="kpi-sub">数据时间：${fmtTime(s.latest.max_updated_at)}</div>
+      </div>
+      <div class="snap-card">
+        <span class="badge badge-decision" style="width:fit-content;">前次快照 · assets_bak_prev</span>
+        <div class="kpi-val">${s.prev.count} <span style="font-size:13px; font-weight:500; color:var(--text-muted);">条记录</span></div>
+        <div class="kpi-sub">数据时间：${fmtTime(s.prev.max_updated_at)}</div>
+      </div>
+    `;
+  } catch (e) { toast(e.message, "err"); }
+}
+
+async function runSnapshot(force = false) {
+  try {
+    const res = await apiFetch("/api/snapshots/run", { method: "POST", body: JSON.stringify({ force }) });
+    toast(res.rotated ? `滚动快照完成（Latest: ${res.latest_count}，Prev: ${res.prev_count}）` : res.reason);
+    loadSnapshots();
+    loadDiff(state.diffTarget);
+  } catch (e) { toast(e.message, "err"); }
+}
+
+async function loadDiff(target) {
+  state.diffTarget = target;
+  document.getElementById("diff-tab-latest").classList.toggle("active", target === "latest");
+  document.getElementById("diff-tab-prev").classList.toggle("active", target === "prev");
+
+  const box = document.getElementById("diff-container");
+  try {
+    const d = await apiFetch("/api/snapshots/diff?target=" + target);
+    const total = d.summary.added + d.summary.modified + d.summary.removed;
+    if (!total) {
+      box.innerHTML = `<div class="empty"><h3>完全一致</h3><p>当前主表与 <code>${target}</code> 备份表没有任何差异。</p></div>`;
+      return;
+    }
+    let html = `<div style="display:flex; gap:10px; margin-bottom:14px;">
+      <span class="badge badge-skill">新增 ${d.summary.added}</span>
+      <span class="badge badge-pitfall">修改 ${d.summary.modified}</span>
+      <span class="badge badge-rule">已删 ${d.summary.removed}</span>
+    </div>`;
+
+    for (const m of d.modified) {
+      html += `<div class="diff-item">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+          <div><span class="badge badge-pitfall">修改</span> <strong>${esc(m.current.title)}</strong> <span class="chip">${esc(m.changed_fields.join(", "))}</span></div>
+          <button class="btn btn-outline btn-sm" onclick="restoreSingle('${esc(m.id)}')">↩️ 恢复此条</button>
+        </div>
+        <div class="diff-cols">
+          <div class="diff-box old"><strong>[快照旧版]</strong>\n${esc(m.backup.title)}\n\n${esc(m.backup.content)}</div>
+          <div class="diff-box new"><strong>[主表当前]</strong>\n${esc(m.current.title)}\n\n${esc(m.current.content)}</div>
+        </div>
+      </div>`;
+    }
+    for (const r of d.removed) {
+      html += `<div class="diff-item">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <div><span class="badge badge-rule">主表已删</span> <strong>${esc(r.backup.title)}</strong> <span class="chip">${esc(r.backup.domain)}</span></div>
+          <button class="btn btn-primary btn-sm" onclick="restoreSingle('${esc(r.id)}')">↩️ 找回此条</button>
+        </div>
+      </div>`;
+    }
+    for (const a of d.added) {
+      html += `<div class="diff-item">
+        <div><span class="badge badge-skill">主表新增</span> <strong>${esc(a.current.title)}</strong> <span class="chip">${esc(a.current.domain)}</span></div>
+      </div>`;
+    }
+    box.innerHTML = html;
+  } catch (e) { box.innerHTML = `<p style="color:var(--c-rule);">${esc(e.message)}</p>`; }
+}
+
+async function restoreSingle(assetId) {
+  if (!confirm(`确认从 ${state.diffTarget} 快照恢复条目 ${assetId}？`)) return;
+  await apiFetch("/api/snapshots/restore", {
+    method: "POST",
+    body: JSON.stringify({ target: state.diffTarget, asset_id: assetId }),
+  });
+  toast("单条资产已恢复并刷新索引");
+  refreshAll();
+  loadSnapshots();
+  loadDiff(state.diffTarget);
+}
+
+async function restoreFullTable() {
+  if (!confirm(`危险操作：确认将整个 assets 主表回滚到 ${state.diffTarget} 快照？`)) return;
+  const res = await apiFetch("/api/snapshots/restore", {
+    method: "POST",
+    body: JSON.stringify({ target: state.diffTarget }),
+  });
+  toast(`整表回滚完成，共恢复 ${res.restored_count} 条资产`);
+  refreshAll();
+  loadSnapshots();
+  loadDiff(state.diffTarget);
+}
+
+async function exportJson() {
+  try {
+    const bundle = await apiFetch("/api/export");
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `mcp-context-hub-export-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    toast(`已导出 ${bundle.count} 条资产`);
+  } catch (e) { toast(e.message, "err"); }
+}
+
+async function handleImportJson(evt) {
+  const file = evt.target.files[0];
+  evt.target.value = "";
+  if (!file) return;
+  try {
+    const bundle = JSON.parse(await file.text());
+    const mode = confirm("点击「确定」以合并模式(Merge)导入；点击「取消」则终止。") ? "merge" : null;
+    if (!mode) return;
+    const res = await apiFetch("/api/import", { method: "POST", body: JSON.stringify({ mode, bundle }) });
+    toast(`导入完成：新增 ${res.imported} 条，更新 ${res.updated} 条`);
+    refreshAll();
+  } catch (e) { toast("导入失败: " + e.message, "err"); }
+}
+
+/* MCP Playground */
+async function loadMcpTools() {
+  if (state.mcpTools.length) return;
+  try {
+    const data = await apiFetch("/api/mcp/tools");
+    state.mcpTools = data.tools;
+    const sel = document.getElementById("mcp-tool-select");
+    sel.innerHTML = data.tools.map(t => `<option value="${esc(t.name)}">${esc(t.name)}</option>`).join("");
+    fillMcpPreset();
+  } catch (e) { toast(e.message, "err"); }
+}
+
+function fillMcpPreset() {
+  const name = document.getElementById("mcp-tool-select").value;
+  const spec = state.mcpTools.find(t => t.name === name);
+  document.getElementById("mcp-tool-desc").textContent = spec ? spec.description : "";
+  const preset = { ...(MCP_PRESETS[name] || {}) };
+  if (name === "ctx_read" && state.assets.length) preset.id = state.assets[0].id;
+  document.getElementById("mcp-args").value = JSON.stringify(preset, null, 2);
+}
+
+async function runMcpTest() {
+  const tool = document.getElementById("mcp-tool-select").value;
+  let args;
+  try { args = JSON.parse(document.getElementById("mcp-args").value || "{}"); }
+  catch { return toast("Arguments 不是合法 JSON", "err"); }
+
+  const badge = document.getElementById("mcp-status-badge");
+  badge.textContent = "调用中...";
+  try {
+    const res = await apiFetch("/api/mcp/test", { method: "POST", body: JSON.stringify({ tool, arguments: args }) });
+    badge.className = "badge " + (res.isError ? "badge-rule" : "badge-skill");
+    badge.textContent = res.isError ? "isError: true" : "200 OK";
+    document.getElementById("mcp-output").textContent = JSON.stringify(res.result, null, 2);
+    if (tool === "ctx_submit" && !res.isError) setTimeout(refreshAll, 500);
+  } catch (e) {
+    badge.className = "badge badge-rule";
+    badge.textContent = "请求失败";
+    document.getElementById("mcp-output").textContent = e.message;
+  }
+}
+
+function copyMcpResult() {
+  navigator.clipboard.writeText(document.getElementById("mcp-output").textContent);
+  toast("已复制响应 JSON");
+}
+
+/* System View */
+function renderSystemView() {
+  if (!state.overview) return;
+  const c = state.overview.config;
+  const idx = state.overview.index;
+  document.getElementById("sys-config-grid").innerHTML = `
+    <div class="kpi"><span class="kpi-label">数据库驱动</span><span class="kpi-val" style="font-size:18px;">${esc(c.db_dialect.toUpperCase())}</span><span class="kpi-sub">支持 SQLite / MySQL / PG</span></div>
+    <div class="kpi"><span class="kpi-label">入库分类引擎</span><span class="kpi-val" style="font-size:18px;">${c.ai_enabled ? esc(c.ai_model) : "纯规则引擎"}</span><span class="kpi-sub">${c.ai_enabled ? "AI 四态裁决已启用" : "零 Token 确定性分类"}</span></div>
+    <div class="kpi"><span class="kpi-label">检索引擎</span><span class="kpi-val" style="font-size:18px;">BM25 内存索引</span><span class="kpi-sub">分词器：${esc(idx.tokenizer)}</span></div>
+    <div class="kpi"><span class="kpi-label">每日滚动快照</span><span class="kpi-val" style="font-size:18px;">${c.snapshot_enabled ? String(c.snapshot_hour).padStart(2, "0") + ":00" : "已关闭"}</span><span class="kpi-sub">仅在有改动时滚动双表</span></div>
+    <div class="kpi"><span class="kpi-label">定时会话扫描器</span><span class="kpi-val" style="font-size:18px;">${c.session_scanner_enabled ? "每 " + c.session_scan_interval_minutes + " 分钟" : "默认关闭"}</span><span class="kpi-sub">通过 .env 按需开启</span></div>
+  `;
+  const mcpUrl = `${location.origin}/mcp`;
+  const snippet = {
+    mcpServers: {
+      "mcp-context-hub": {
+        type: "http",
+        url: mcpUrl,
+        ...(c.auth_enabled ? { headers: { Authorization: "Bearer YOUR_API_TOKEN" } } : {}),
+      },
+    },
+  };
+  document.getElementById("mcp-client-snippet").textContent = JSON.stringify(snippet, null, 2);
+  document.getElementById("token-input").value = state.token;
+}
+
+function saveToken() {
+  state.token = document.getElementById("token-input").value.trim();
+  localStorage.setItem("mcp_context_hub_token", state.token);
+  toast("令牌已保存");
+  refreshAll();
+}
+
+function copyClientSnippet() {
+  navigator.clipboard.writeText(document.getElementById("mcp-client-snippet").textContent);
+  toast("已复制 MCP 客户端配置");
+}
+
+async function triggerScanner() {
+  try {
+    const res = await apiFetch("/api/scanner/trigger", { method: "POST" });
+    toast(res.scanned ? `扫描完成，新入队 ${res.enqueued} 条素材` : res.message);
+    if (res.enqueued) setTimeout(refreshAll, 500);
+  } catch (e) { toast(e.message, "err"); }
+}
+
+function refreshAll() {
+  loadOverview();
+  if (state.view === "assets") loadAssets();
+  if (state.view === "inbox") loadInbox();
+  if (state.view === "snapshots") { loadSnapshots(); loadDiff(state.diffTarget); }
+}
+
+initTheme();
+refreshAll();
+</script>
+</body>
+</html>
