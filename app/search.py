@@ -23,10 +23,14 @@ except ImportError:
 _ASCII_TOKEN_RE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.\-/]*")
 _CJK_RUN_RE = re.compile(r"[\u4e00-\u9fff]+")
 _GLOB_CHARS = set("*?[")
+_CONTENT_INDEX_MAX_CHARS = 8000
 
 
 def tokenize(text: str) -> List[str]:
-    """Cross-platform tokenizer supporting code symbols + Chinese without mandatory C extensions."""
+    """
+    Cross-platform tokenizer supporting code symbols + Chinese without mandatory C extensions.
+    When jieba is not installed, uses CJK bigrams (unigram only for single-char words) to keep precision high.
+    """
     if not text:
         return []
     tokens: List[str] = []
@@ -45,10 +49,8 @@ def tokenize(text: str) -> List[str]:
             if len(run) == 1:
                 tokens.append(run)
             else:
-                for i in range(len(run)):
-                    tokens.append(run[i])
-                    if i + 1 < len(run):
-                        tokens.append(run[i : i + 2])
+                for i in range(len(run) - 1):
+                    tokens.append(run[i : i + 2])
     return tokens
 
 
@@ -65,13 +67,14 @@ class IndexedDoc:
     term_weights: Counter = field(default_factory=Counter)
     doc_len: float = 0.0
     raw_blob: str = ""
+    content_lower: str = ""
 
 
 class InMemorySearchIndex:
     """
     Database-agnostic, thread-safe multi-layer retrieval index.
-    Holds only lightweight metadata + tokenized weights for active assets.
-    Full Markdown content is fetched from the DB only when ctx_read(id) is called.
+    Holds lightweight metadata + tokenized weights for active assets.
+    Full Markdown content is fetched from the DB when ctx_read(id) is called.
     """
 
     def __init__(self) -> None:
@@ -83,6 +86,7 @@ class InMemorySearchIndex:
     def _build_doc(self, asset: Asset) -> IndexedDoc:
         tags = loads_list(asset.tags)
         triggers = loads_list(asset.triggers)
+        content_slice = (asset.content or "")[:_CONTENT_INDEX_MAX_CHARS]
 
         weights: Counter = Counter()
         for t in tokenize(asset.title):
@@ -93,8 +97,8 @@ class InMemorySearchIndex:
             weights[t] += 2.5
         for t in tokenize(asset.summary):
             weights[t] += 1.5
-        for t in tokenize((asset.content or "")[:600]):
-            weights[t] += 0.6
+        for t in tokenize(content_slice):
+            weights[t] += 0.5
 
         doc_len = sum(weights.values()) or 1.0
         raw_blob = " ".join([asset.title, asset.summary, " ".join(tags), " ".join(triggers)]).lower()
@@ -110,6 +114,7 @@ class InMemorySearchIndex:
             term_weights=weights,
             doc_len=doc_len,
             raw_blob=raw_blob,
+            content_lower=content_slice.lower(),
         )
 
     def _recompute_stats(self) -> None:
@@ -262,7 +267,7 @@ class InMemorySearchIndex:
                     )
 
         results.sort(key=lambda r: r["score"], reverse=True)
-        return results[: max(1, min(limit, 20))]
+        return results[: max(1, min(limit, 15))]
 
     def search(
         self,
@@ -320,6 +325,8 @@ class InMemorySearchIndex:
                     bm25 += 4.0
                 elif q_lower in doc.raw_blob:
                     bm25 += 2.0
+                elif len(q_lower) >= 2 and q_lower in doc.content_lower:
+                    bm25 += 1.0
 
                 if bm25 > 0:
                     if target_domain and doc.domain == target_domain and target_domain != "global":

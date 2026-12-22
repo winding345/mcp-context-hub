@@ -25,9 +25,9 @@ def _as_int(value: str | None, default: int) -> int:
         return default
 
 
-def _as_list(value: str | None) -> List[str]:
+def _as_list(value: str | None, default: List[str] | None = None) -> List[str]:
     if not value:
-        return []
+        return list(default) if default else []
     return [item.strip() for item in value.split(",") if item.strip()]
 
 
@@ -35,6 +35,9 @@ def _as_list(value: str | None) -> List[str]:
 class Settings:
     host: str = field(default_factory=lambda: os.getenv("HOST", "127.0.0.1"))
     port: int = field(default_factory=lambda: _as_int(os.getenv("PORT"), 8080))
+    cors_origins: List[str] = field(
+        default_factory=lambda: _as_list(os.getenv("CORS_ORIGINS"), default=["*"])
+    )
     database_url: str = field(
         default_factory=lambda: os.getenv("DATABASE_URL", "sqlite:///./data/mcp_context_hub.db")
     )
@@ -53,7 +56,9 @@ class Settings:
     snapshot_enabled: bool = field(
         default_factory=lambda: _as_bool(os.getenv("SNAPSHOT_ENABLED"), True)
     )
-    snapshot_hour: int = field(default_factory=lambda: _as_int(os.getenv("SNAPSHOT_HOUR"), 3))
+    snapshot_hour: int = field(
+        default_factory=lambda: max(0, min(23, _as_int(os.getenv("SNAPSHOT_HOUR"), 3)))
+    )
 
     # Optional scheduled session scanner
     session_scanner_enabled: bool = field(

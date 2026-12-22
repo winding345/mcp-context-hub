@@ -51,6 +51,7 @@ class InboxSubmit(BaseModel):
     suggested_type: Optional[str] = None
     title_hint: Optional[str] = None
     source: str = Field(default="dashboard")
+    force: bool = False
 
 
 class SnapshotRunRequest(BaseModel):
@@ -245,11 +246,10 @@ def build_api_router(
         chash = compute_content_hash(domain, body.raw_content)
 
         with db_manager.session() as db:
-            existing = db.execute(
-                select(InboxItem).where(InboxItem.content_hash == chash)
-            ).scalar_one_or_none()
-            if existing:
-                return {"deduplicated": True, "item": existing.to_dict()}
+            if not body.force:
+                existing = db_manager.find_active_duplicate_inbox(db, chash)
+                if existing:
+                    return {"deduplicated": True, "item": existing.to_dict()}
 
             item = InboxItem(
                 id=new_id(),

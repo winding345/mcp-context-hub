@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.config import Settings
 from app.database import (
@@ -29,17 +29,91 @@ from app.search import InMemorySearchIndex
 
 logger = logging.getLogger("mcp_context_hub.worker")
 
+# Pragmatic secret patterns (covers major cloud/git/LLM keys & DB credentials, avoids blocking example JWTs)
 _SECRET_PATTERNS = [
-    re.compile(r"sk-[a-zA-Z0-9]{20,}"),
+    re.compile(r"sk-[a-zA-Z0-9_\-]{20,}"),
     re.compile(r"ghp_[a-zA-Z0-9]{20,}"),
+    re.compile(r"github_pat_[a-zA-Z0-9_]{20,}"),
+    re.compile(r"glpat-[a-zA-Z0-9\-_]{20,}"),
     re.compile(r"AIza[0-9A-Za-z\-_]{30,}"),
-    re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
+    re.compile(r"AKIA[0-9A-Z]{16}"),
+    re.compile(r"xox[baprs]-[0-9a-zA-Z\-]{10,}"),
+    re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----"),
+    re.compile(r"(?:mysql|postgres|postgresql|mongodb|redis)(?:\+[a-z0-9]+)?://[^:\s/@]+:[^@\s/]+@"),
 ]
 
-_RULE_KEYWORDS = ("严禁", "禁止", "必须", "红线", "规范", "铁律", "must not", "never ", "always ", "forbidden", "rule:")
-_SKILL_KEYWORDS = ("步骤", "操作手册", "脚本", "命令", "用法", "workflow", "how to", "script", "cli", "```bash", "```sh", "python ")
-_PITFALL_KEYWORDS = ("踩坑", "坑点", "报错", "异常", "超时", "修复", "pitfall", "bug", "error", "exception", "timeout", "workaround")
-_DECISION_KEYWORDS = ("架构", "选型", "决策", "决定", "方案对比", "trade-off", "adr", "decision", "chosen")
+# Explicit leading prefixes take highest priority over keyword scoring
+_PREFIX_RULES: List[Tuple[str, re.Pattern]] = [
+    ("pitfall", re.compile(r"^(?:#*\s*)?(?:踩坑(?:记录|复盘|总结)?|坑点|避坑|故障排查|pitfall)\s*[:：\-]", re.I)),
+    ("rule", re.compile(r"^(?:#*\s*)?(?:规则|红线|规范|铁律|禁令|rule)\s*[:：\-]", re.I)),
+    ("skill", re.compile(r"^(?:#*\s*)?(?:技能|脚本(?:用法)?|操作手册|流程|sop|skill)\s*[:：\-]", re.I)),
+    ("decision", re.compile(r"^(?:#*\s*)?(?:adr[\s\-]*\d*|架构决策|技术选型|决策|decision)\s*[:：\-]", re.I)),
+    ("fact", re.compile(r"^(?:#*\s*)?(?:事实|背景|说明|fact)\s*[:：\-]", re.I)),
+]
+
+# Weighted keyword scoring avoids generic modal words ("必须", "always") overriding specific signals ("踩坑", "报错")
+_WEIGHTED_KEYWORDS: Dict[str, List[Tuple[str, float]]] = {
+    "rule": [
+        ("严禁", 3.5),
+        ("禁止", 3.0),
+        ("红线", 3.5),
+        ("铁律", 3.5),
+        ("规范", 2.5),
+        ("must not", 3.0),
+        ("forbidden", 3.0),
+        ("never ", 2.2),
+        ("必须", 1.0),
+        ("always ", 1.0),
+    ],
+    "pitfall": [
+        ("踩坑", 4.0),
+        ("坑点", 3.5),
+        ("避坑", 3.5),
+        ("报错", 3.0),
+        ("异常", 2.5),
+        ("故障", 2.5),
+        ("死锁", 2.5),
+        ("内存泄漏", 3.0),
+        ("pitfall", 4.0),
+        ("workaround", 3.0),
+        ("traceback", 3.0),
+        ("exception", 2.5),
+        ("database is locked", 3.5),
+        ("timeout", 2.0),
+        ("超时", 2.0),
+        ("修复", 1.5),
+        ("error", 1.5),
+        ("bug", 2.0),
+    ],
+    "skill": [
+        ("操作手册", 3.5),
+        ("脚本", 3.0),
+        ("命令模板", 3.5),
+        ("用法", 2.5),
+        ("步骤", 2.2),
+        ("workflow", 3.0),
+        ("how to", 2.5),
+        ("```bash", 2.5),
+        ("```sh", 2.5),
+        ("python ", 2.0),
+        ("--dry-run", 2.0),
+        ("script", 2.5),
+        ("cli", 1.5),
+    ],
+    "decision": [
+        ("adr", 3.5),
+        ("选型", 3.5),
+        ("架构决策", 4.0),
+        ("方案对比", 3.5),
+        ("trade-off", 3.5),
+        ("decision", 3.0),
+        ("架构", 2.0),
+        ("决策", 2.5),
+        ("权衡", 2.5),
+        ("chosen", 2.0),
+    ],
+}
+
 _GLOB_RE = re.compile(r"(?:\*\.[a-zA-Z0-9]{1,8}|Dockerfile|Makefile|package\.json|requirements\.txt|pom\.xml)")
 _HASHTAG_RE = re.compile(r"(?:^|\s)#([a-zA-Z0-9_\-\u4e00-\u9fff]{2,24})")
 _BACKTICK_RE = re.compile(r"`([a-zA-Z0-9_.\-]{2,32})`")
@@ -54,28 +128,100 @@ def contains_secret(text: str) -> bool:
     return any(p.search(text) for p in _SECRET_PATTERNS)
 
 
+def extract_text_from_jsonl_record(obj: Any) -> List[str]:
+    """
+    Extract readable text from diverse JSONL session formats:
+    - Plain {"content": "..."} / {"text": "..."}
+    - Claude Code / OpenAI / Codex {"message": {"content": "..." or [{"type": "text", "text": "..."}]}}
+    - Nested {"payload": {"content": ...}} or {"parts": [{"text": "..."}]}
+    """
+    out: List[str] = []
+
+    def _collect(val: Any) -> None:
+        if isinstance(val, str):
+            s = val.strip()
+            if s:
+                out.append(s)
+        elif isinstance(val, list):
+            for item in val:
+                if isinstance(item, str):
+                    s = item.strip()
+                    if s:
+                        out.append(s)
+                elif isinstance(item, dict):
+                    # Standard content blocks: {"type": "text", "text": "..."} or {"type": "output_text", ...}
+                    if "text" in item and isinstance(item["text"], str):
+                        s = item["text"].strip()
+                        if s:
+                            out.append(s)
+                    elif "content" in item:
+                        _collect(item["content"])
+        elif isinstance(val, dict):
+            if "content" in val:
+                _collect(val["content"])
+            if "text" in val and isinstance(val["text"], str):
+                s = val["text"].strip()
+                if s:
+                    out.append(s)
+            if "parts" in val:
+                _collect(val["parts"])
+
+    if not isinstance(obj, dict):
+        return out
+
+    if "message" in obj:
+        _collect(obj["message"])
+    if "payload" in obj:
+        _collect(obj["payload"])
+    if "content" in obj:
+        _collect(obj["content"])
+    if "text" in obj and isinstance(obj["text"], str):
+        _collect(obj["text"])
+    if "parts" in obj:
+        _collect(obj["parts"])
+
+    return out
+
+
 def classify_by_rules(
     raw_content: str,
     domain: str,
     suggested_type: Optional[str] = None,
     title_hint: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Fast, deterministic rule-based classifier & field extractor (zero AI cost)."""
+    """Fast, deterministic prefix + weighted-score classifier (zero AI cost)."""
     text = raw_content.strip()
     lowered = text.lower()
+    first_line = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
+
+    asset_type: Optional[str] = None
+    reason = "Classified via deterministic rules"
 
     if suggested_type and suggested_type in VALID_ASSET_TYPES:
         asset_type = suggested_type
-    elif any(k in lowered for k in _RULE_KEYWORDS):
-        asset_type = "rule"
-    elif any(k in lowered for k in _SKILL_KEYWORDS):
-        asset_type = "skill"
-    elif any(k in lowered for k in _PITFALL_KEYWORDS):
-        asset_type = "pitfall"
-    elif any(k in lowered for k in _DECISION_KEYWORDS):
-        asset_type = "decision"
+        reason = f"Used explicit suggested_type '{suggested_type}'"
     else:
-        asset_type = "fact"
+        # 1. Explicit leading prefix check
+        for candidate, pattern in _PREFIX_RULES:
+            if pattern.match(first_line):
+                asset_type = candidate
+                reason = f"Matched explicit prefix for '{candidate}'"
+                break
+
+        # 2. Weighted keyword scoring (prevents generic words like '必须' from hijacking pitfalls)
+        if asset_type is None:
+            scores: Dict[str, float] = {k: 0.0 for k in _WEIGHTED_KEYWORDS}
+            for cat, pairs in _WEIGHTED_KEYWORDS.items():
+                for kw, weight in pairs:
+                    if kw in lowered:
+                        scores[cat] += weight
+            best_cat = max(scores, key=lambda k: scores[k])
+            if scores[best_cat] > 0:
+                asset_type = best_cat
+                reason = f"Matched weighted keywords for '{best_cat}' (score={scores[best_cat]:.1f})"
+            else:
+                asset_type = "fact"
+                reason = "Defaulted to 'fact' (no strong category signals)"
 
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
     if title_hint and title_hint.strip():
@@ -115,7 +261,7 @@ def classify_by_rules(
         "content": text,
         "tags": tags[:8],
         "triggers": triggers[:8],
-        "reason": "Classified via deterministic rules",
+        "reason": reason,
     }
 
 
@@ -134,7 +280,7 @@ def classify_by_ai(
         "Classify the incoming note into one of: rule, skill, fact, decision, pitfall. "
         "Compare it against existing active assets in the same domain and choose an action:\n"
         "- ADD: genuinely new asset\n"
-        "- UPDATE: refines/enriches an existing asset (provide target_id)\n"
+        "- UPDATE: refines/enriches an existing asset (provide target_id from the given list)\n"
         "- SUPERSEDE: contradicts/replaces an outdated asset (provide target_id; the old one will be archived)\n"
         "- NOOP: duplicate or trivial noise (provide target_id if duplicate)\n"
         "Return ONLY valid JSON with keys: action, target_id, type, title, summary, content, tags, triggers, reason. "
@@ -239,7 +385,15 @@ class BackgroundWorker:
         return self._queue.qsize()
 
     def _load_pending_from_db(self) -> None:
+        """Recover any interrupted 'processing' rows back to 'pending', then load all pending IDs."""
         with self.db_manager.session() as db:
+            db.execute(
+                update(InboxItem)
+                .where(InboxItem.status == "processing")
+                .values(status="pending", process_note="Recovered from interrupted processing")
+            )
+            db.commit()
+
             rows = (
                 db.execute(
                     select(InboxItem.id)
@@ -314,6 +468,8 @@ class BackgroundWorker:
         action = plan["action"]
         created_or_updated_asset: Optional[Asset] = None
         archived_old_id: Optional[str] = None
+        guard_note = ""
+        allowed_domains = {domain}
 
         with self.db_manager.session() as db:
             item = db.get(InboxItem, inbox_id)
@@ -331,7 +487,7 @@ class BackgroundWorker:
 
             if action == "UPDATE" and plan.get("target_id"):
                 existing = db.get(Asset, plan["target_id"])
-                if existing:
+                if existing and existing.status == "active" and existing.domain in allowed_domains:
                     existing.type = plan["type"]
                     existing.title = plan["title"]
                     existing.summary = plan["summary"]
@@ -342,14 +498,17 @@ class BackgroundWorker:
                     created_or_updated_asset = existing
                 else:
                     action = "ADD"
+                    guard_note = " [fallback ADD: target missing, archived, or cross-domain]"
 
             if action in {"ADD", "SUPERSEDE"}:
                 if action == "SUPERSEDE" and plan.get("target_id"):
                     old = db.get(Asset, plan["target_id"])
-                    if old and old.status == "active":
+                    if old and old.status == "active" and old.domain in allowed_domains:
                         old.status = "archived"
                         old.updated_at = now
                         archived_old_id = old.id
+                    else:
+                        guard_note = " [supersede target ignored: missing, archived, or cross-domain]"
 
                 if action == "ADD" and not (self.settings.ai_enabled and self.settings.ai_api_key):
                     dup = db.execute(
@@ -388,7 +547,7 @@ class BackgroundWorker:
             item.status = "done"
             item.result_asset_id = created_or_updated_asset.id if created_or_updated_asset else None
             note_prefix = f"{action}" + (f" (archived {archived_old_id})" if archived_old_id else "")
-            item.process_note = f"{note_prefix}: {plan.get('reason', '')}"
+            item.process_note = f"{note_prefix}: {plan.get('reason', '')}{guard_note}"
             item.processed_at = now
             db.commit()
 
@@ -408,7 +567,8 @@ class BackgroundWorker:
             return
         now_local = datetime.now()
         today = now_local.date()
-        if now_local.hour == self.settings.snapshot_hour and self._last_snapshot_date != today:
+        # Use >= so laptops/desktops waking up after SNAPSHOT_HOUR still take once-daily snapshot
+        if now_local.hour >= self.settings.snapshot_hour and self._last_snapshot_date != today:
             try:
                 res = self.db_manager.run_rolling_snapshot(force=False)
                 self._last_snapshot_date = today
@@ -463,12 +623,13 @@ class BackgroundWorker:
 
                 text_chunks: List[str] = []
                 if path.suffix.lower() == ".jsonl":
-                    for line in raw_text.splitlines()[-200:]:
+                    for line in raw_text.splitlines()[-300:]:
+                        line = line.strip()
+                        if not line:
+                            continue
                         try:
                             obj = json.loads(line)
-                            content = obj.get("content") or obj.get("text") or ""
-                            if isinstance(content, str) and content.strip():
-                                text_chunks.append(content)
+                            text_chunks.extend(extract_text_from_jsonl_record(obj))
                         except Exception:
                             continue
                 else:
@@ -478,12 +639,20 @@ class BackgroundWorker:
                 matches = [m.strip() for m in marker_re.findall(joined) if len(m.strip()) >= 15]
 
                 for snippet in matches:
+                    if contains_secret(snippet):
+                        continue
                     chash = compute_content_hash(self.settings.session_scan_domain, snippet)
                     with self.db_manager.session() as db:
-                        exists = db.execute(
-                            select(InboxItem.id).where(InboxItem.content_hash == chash)
+                        # Keep session-scanner strictly idempotent across restarts even if an asset was deleted
+                        already_scanned = db.execute(
+                            select(InboxItem.id).where(
+                                InboxItem.source == "session-scanner",
+                                InboxItem.content_hash == chash,
+                            )
                         ).scalar_one_or_none()
-                        if exists:
+                        if already_scanned is not None:
+                            continue
+                        if self.db_manager.find_active_duplicate_inbox(db, chash) is not None:
                             continue
                         inbox = InboxItem(
                             id=new_id(),

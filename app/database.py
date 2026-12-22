@@ -194,6 +194,33 @@ class DatabaseManager:
         return self.SessionLocal()
 
     # --------------------------------------------------
+    # Active-Aware Inbox Deduplication Helper
+    # --------------------------------------------------
+    def find_active_duplicate_inbox(self, db: Session, content_hash: str) -> Optional[InboxItem]:
+        """
+        Return an existing inbox item ONLY if it is currently queued/processing, OR
+        was already ingested into a still-active asset. Allows re-submission after
+        an asset is archived/deleted or an earlier inbox entry was ignored/failed.
+        """
+        candidates = (
+            db.execute(
+                select(InboxItem)
+                .where(InboxItem.content_hash == content_hash)
+                .order_by(InboxItem.created_at.desc())
+            )
+            .scalars()
+            .all()
+        )
+        for item in candidates:
+            if item.status in {"pending", "processing"}:
+                return item
+            if item.status == "done" and item.result_asset_id:
+                asset = db.get(Asset, item.result_asset_id)
+                if asset is not None and asset.status == "active":
+                    return item
+        return None
+
+    # --------------------------------------------------
     # Rolling Backup Tables (assets -> latest -> prev)
     # --------------------------------------------------
     def _table_signature(self, db: Session, model) -> Tuple[int, Optional[datetime]]:
@@ -230,6 +257,18 @@ class DatabaseManager:
         with self.session() as db:
             main_sig = self._table_signature(db, Asset)
             latest_sig = self._table_signature(db, AssetBakLatest)
+
+            # Empty-table guard: prevent an accidental full wipe from overwriting valid snapshots
+            if not force and main_sig[0] == 0 and latest_sig[0] > 0:
+                return {
+                    "rotated": False,
+                    "reason": (
+                        "Skipped snapshot: main assets table is empty while latest backup has "
+                        f"{latest_sig[0]} rows. Use force=true to override."
+                    ),
+                    "main_count": main_sig[0],
+                    "latest_count": latest_sig[0],
+                }
 
             if not force and main_sig == latest_sig:
                 return {

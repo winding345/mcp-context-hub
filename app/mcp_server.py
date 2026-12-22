@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List, Optional
-
-from sqlalchemy import select
+from typing import Any, Dict, List, Optional, Union
 
 from app import __version__
 from app.database import Asset, DatabaseManager, InboxItem, VALID_ASSET_TYPES, new_id, utcnow
@@ -85,7 +83,7 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
                 },
                 "limit": {
                     "type": "integer",
-                    "description": "Max summary cards to return (default 8).",
+                    "description": "Max summary cards to return (1-30, default 8).",
                     "default": 8,
                 },
             },
@@ -94,14 +92,22 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
     },
     {
         "name": "ctx_read",
-        "description": "Read the full Markdown content and metadata of a specific asset by its ID.",
+        "description": (
+            "Read the full Markdown content and metadata of a specific active asset by its ID. "
+            "Archived assets are hidden by default unless include_archived=true."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "id": {
                     "type": "string",
                     "description": "Asset ID returned by ctx_search, ctx_match_skills, or ctx_get_rules.",
-                }
+                },
+                "include_archived": {
+                    "type": "boolean",
+                    "description": "Set true only if explicitly inspecting an archived historical asset.",
+                    "default": False,
+                },
             },
             "required": ["id"],
         },
@@ -138,6 +144,11 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
                     "description": "Calling agent name (e.g., 'claude-code', 'codex', 'cursor').",
                     "default": "mcp",
                 },
+                "force": {
+                    "type": "boolean",
+                    "description": "Set true to bypass content-hash deduplication and force queueing.",
+                    "default": False,
+                },
             },
             "required": ["raw_content"],
         },
@@ -146,7 +157,7 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
 
 
 class MCPHandler:
-    """Lightweight JSON-RPC 2.0 MCP server handler (Streamable HTTP compatible)."""
+    """Lightweight JSON-RPC 2.0 MCP server handler (Streamable HTTP compatible, incl. batches)."""
 
     def __init__(
         self,
@@ -158,12 +169,39 @@ class MCPHandler:
         self.search_index = search_index
         self.worker = worker
 
+    def handle_payload(self, payload: Any) -> Union[Dict[str, Any], List[Dict[str, Any]], None]:
+        """Handle a single JSON-RPC request object or a JSON-RPC batch array."""
+        if isinstance(payload, list):
+            if not payload:
+                return self._err(None, -32600, "Invalid Request: empty batch")
+            responses: List[Dict[str, Any]] = []
+            for item in payload:
+                if not isinstance(item, dict):
+                    responses.append(self._err(None, -32600, "Invalid Request: batch item must be an object"))
+                    continue
+                res = self.handle_jsonrpc(item)
+                if res is not None:
+                    responses.append(res)
+            return responses if responses else None
+
+        if isinstance(payload, dict):
+            return self.handle_jsonrpc(payload)
+
+        return self._err(None, -32600, "Invalid Request: expected JSON object or batch array")
+
     def handle_jsonrpc(self, payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        if not isinstance(payload, dict):
+            return self._err(None, -32600, "Invalid Request")
+
         req_id = payload.get("id")
         method = payload.get("method")
         params = payload.get("params") or {}
 
-        if method == "notifications/initialized":
+        if not isinstance(method, str) or not method:
+            return self._err(req_id, -32600, "Invalid Request: missing 'method'")
+
+        # JSON-RPC notifications (no 'id' or notifications/*) expect no response body
+        if method.startswith("notifications/") or ("id" not in payload):
             return None
 
         if method == "initialize":
@@ -183,9 +221,13 @@ class MCPHandler:
             return self._ok(req_id, {"tools": TOOLS_SPEC})
 
         if method == "tools/call":
+            if not isinstance(params, dict):
+                return self._err(req_id, -32602, "Invalid params: expected object")
             tool_name = params.get("name")
             arguments = params.get("arguments") or {}
-            result, is_error = self.call_tool(tool_name, arguments)
+            if not isinstance(arguments, dict):
+                return self._err(req_id, -32602, "Invalid params: 'arguments' must be an object")
+            result, is_error = self.call_tool(str(tool_name or ""), arguments)
             text_out = json.dumps(result, ensure_ascii=False, indent=2)
             return self._ok(
                 req_id,
@@ -251,6 +293,7 @@ class MCPHandler:
 
             if name == "ctx_read":
                 asset_id = str(args.get("id") or "").strip()
+                include_archived = bool(args.get("include_archived", False))
                 if not asset_id:
                     return {"error": "Parameter 'id' is required. Get valid IDs from ctx_search or ctx_match_skills."}, True
                 with self.db_manager.session() as db:
@@ -258,6 +301,13 @@ class MCPHandler:
                 if not asset:
                     return {
                         "error": f"Asset '{asset_id}' not found. Run ctx_search first to obtain a valid active asset ID."
+                    }, True
+                if asset.status != "active" and not include_archived:
+                    return {
+                        "error": (
+                            f"Asset '{asset_id}' is archived and excluded from active context. "
+                            "Run ctx_search to find the current active version, or pass include_archived=true to inspect it."
+                        )
                     }, True
                 return asset.to_dict(include_content=True), False
 
@@ -269,7 +319,7 @@ class MCPHandler:
                     }, True
                 if contains_secret(raw_content):
                     return {
-                        "error": "Submission rejected: content appears to contain a secret/API key. Redact sensitive values and retry."
+                        "error": "Submission rejected: content appears to contain a secret/API key or credential. Redact sensitive values and retry."
                     }, True
 
                 domain = str(args.get("domain") or "global").strip()[:64] or "global"
@@ -281,20 +331,21 @@ class MCPHandler:
 
                 title_hint = str(args.get("title_hint") or "").strip()[:255] or None
                 source = str(args.get("source") or "mcp").strip()[:64] or "mcp"
+                force = bool(args.get("force", False))
                 chash = compute_content_hash(domain, raw_content)
 
                 with self.db_manager.session() as db:
-                    existing = db.execute(
-                        select(InboxItem).where(InboxItem.content_hash == chash)
-                    ).scalar_one_or_none()
-                    if existing:
-                        return {
-                            "accepted": True,
-                            "deduplicated": True,
-                            "inbox_id": existing.id,
-                            "status": existing.status,
-                            "message": "Identical submission already exists in inbox.",
-                        }, False
+                    if not force:
+                        existing = self.db_manager.find_active_duplicate_inbox(db, chash)
+                        if existing:
+                            return {
+                                "accepted": True,
+                                "deduplicated": True,
+                                "inbox_id": existing.id,
+                                "status": existing.status,
+                                "result_asset_id": existing.result_asset_id,
+                                "message": "Identical active submission already exists. Pass force=true to queue again.",
+                            }, False
 
                     inbox = InboxItem(
                         id=new_id(),
