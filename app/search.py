@@ -27,10 +27,6 @@ _CONTENT_INDEX_MAX_CHARS = 8000
 
 
 def tokenize(text: str) -> List[str]:
-    """
-    Cross-platform tokenizer supporting code symbols + Chinese without mandatory C extensions.
-    When jieba is not installed, uses CJK bigrams (unigram only for single-char words) to keep precision high.
-    """
     if not text:
         return []
     tokens: List[str] = []
@@ -54,9 +50,16 @@ def tokenize(text: str) -> List[str]:
     return tokens
 
 
+def _ns_allowed(doc_ns: str, allowed_ns: Optional[Sequence[str]]) -> bool:
+    if allowed_ns is None or "*" in allowed_ns:
+        return True
+    return doc_ns in allowed_ns
+
+
 @dataclass
 class IndexedDoc:
     id: str
+    namespace: str
     type: str
     domain: str
     title: str
@@ -72,9 +75,8 @@ class IndexedDoc:
 
 class InMemorySearchIndex:
     """
-    Database-agnostic, thread-safe multi-layer retrieval index.
-    Holds lightweight metadata + tokenized weights for active assets.
-    Full Markdown content is fetched from the DB when ctx_read(id) is called.
+    Database-agnostic, thread-safe multi-layer retrieval index with hard namespace ACL filtering.
+    Scripts are NEVER indexed here (zero BM25 pollution and zero LLM token waste).
     """
 
     def __init__(self) -> None:
@@ -104,6 +106,7 @@ class InMemorySearchIndex:
         raw_blob = " ".join([asset.title, asset.summary, " ".join(tags), " ".join(triggers)]).lower()
         return IndexedDoc(
             id=asset.id,
+            namespace=asset.namespace or "global",
             type=asset.type,
             domain=asset.domain,
             title=asset.title,
@@ -149,37 +152,60 @@ class InMemorySearchIndex:
                 del self._docs[asset_id]
                 self._recompute_stats()
 
-    def list_domains(self) -> List[str]:
+    def list_domains(self, allowed_ns: Optional[Sequence[str]] = None) -> List[str]:
         with self._lock:
-            domains = sorted({doc.domain for doc in self._docs.values()})
+            domains = sorted(
+                {doc.domain for doc in self._docs.values() if _ns_allowed(doc.namespace, allowed_ns)}
+            )
             if "global" not in domains:
                 domains.insert(0, "global")
             return domains
 
-    def stats(self) -> Dict[str, Any]:
+    def list_namespaces(self, allowed_ns: Optional[Sequence[str]] = None) -> List[str]:
         with self._lock:
-            by_type: Counter = Counter(d.type for d in self._docs.values())
-            by_domain: Counter = Counter(d.domain for d in self._docs.values())
+            found = {doc.namespace for doc in self._docs.values() if _ns_allowed(doc.namespace, allowed_ns)}
+            if allowed_ns is None or "*" in allowed_ns:
+                found.add("global")
+            else:
+                for ns in allowed_ns:
+                    if ns and ns != "*":
+                        found.add(ns)
+            return sorted(found)
+
+    def stats(self, allowed_ns: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+        with self._lock:
+            visible = [d for d in self._docs.values() if _ns_allowed(d.namespace, allowed_ns)]
+            by_type: Counter = Counter(d.type for d in visible)
+            by_domain: Counter = Counter(d.domain for d in visible)
+            by_namespace: Counter = Counter(d.namespace for d in visible)
             return {
-                "indexed_active_count": len(self._docs),
+                "indexed_active_count": len(visible),
                 "by_type": dict(by_type),
                 "by_domain": dict(by_domain),
+                "by_namespace": dict(by_namespace),
                 "tokenizer": "jieba+ascii" if _HAS_JIEBA else "cjk-bigram+ascii",
             }
 
-    def get_rules(self, domain: str = "global") -> List[Dict[str, Any]]:
+    def get_rules(
+        self,
+        domain: str = "global",
+        allowed_ns: Optional[Sequence[str]] = None,
+    ) -> List[Dict[str, Any]]:
         target_domain = (domain or "global").strip() or "global"
         with self._lock:
             matched = [
                 d
                 for d in self._docs.values()
-                if d.type == "rule" and (d.domain == target_domain or d.domain == "global")
+                if d.type == "rule"
+                and _ns_allowed(d.namespace, allowed_ns)
+                and (d.domain == target_domain or d.domain == "global")
             ]
         matched.sort(key=lambda d: d.updated_at, reverse=True)
         matched.sort(key=lambda d: 0 if d.domain == target_domain and target_domain != "global" else 1)
         return [
             {
                 "id": d.id,
+                "namespace": d.namespace,
                 "type": d.type,
                 "domain": d.domain,
                 "title": d.title,
@@ -195,6 +221,7 @@ class InMemorySearchIndex:
         file_paths: Optional[Sequence[str]] = None,
         domain: Optional[str] = None,
         limit: int = 5,
+        allowed_ns: Optional[Sequence[str]] = None,
     ) -> List[Dict[str, Any]]:
         q_lower = (query or "").strip().lower()
         q_tokens = set(tokenize(q_lower))
@@ -207,6 +234,7 @@ class InMemorySearchIndex:
                 d
                 for d in self._docs.values()
                 if d.type == "skill"
+                and _ns_allowed(d.namespace, allowed_ns)
                 and (not target_domain or d.domain == target_domain or d.domain == "global")
             ]
 
@@ -255,6 +283,7 @@ class InMemorySearchIndex:
                     results.append(
                         {
                             "id": doc.id,
+                            "namespace": doc.namespace,
                             "type": doc.type,
                             "domain": doc.domain,
                             "title": doc.title,
@@ -275,6 +304,7 @@ class InMemorySearchIndex:
         domain: Optional[str] = None,
         asset_type: Optional[str] = None,
         limit: int = 8,
+        allowed_ns: Optional[Sequence[str]] = None,
     ) -> List[Dict[str, Any]]:
         q_clean = (query or "").strip()
         q_lower = q_clean.lower()
@@ -286,7 +316,8 @@ class InMemorySearchIndex:
             pool = [
                 d
                 for d in self._docs.values()
-                if (not target_domain or d.domain == target_domain or d.domain == "global")
+                if _ns_allowed(d.namespace, allowed_ns)
+                and (not target_domain or d.domain == target_domain or d.domain == "global")
                 and (not target_type or d.type == target_type)
             ]
 
@@ -295,6 +326,7 @@ class InMemorySearchIndex:
                 return [
                     {
                         "id": d.id,
+                        "namespace": d.namespace,
                         "type": d.type,
                         "domain": d.domain,
                         "title": d.title,
@@ -334,6 +366,7 @@ class InMemorySearchIndex:
                     scored.append(
                         {
                             "id": doc.id,
+                            "namespace": doc.namespace,
                             "type": doc.type,
                             "domain": doc.domain,
                             "title": doc.title,

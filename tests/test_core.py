@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import sqlite3
 import time
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
 from app.config import Settings
-from app.database import Asset, InboxItem, new_id, utcnow
+from app.database import DatabaseManager, InboxItem, utcnow
 from app.main import create_app
 from app.worker import classify_by_rules, contains_secret, extract_text_from_jsonl_record
 
@@ -19,19 +21,22 @@ def make_test_app(tmp_path: Path, **overrides):
         "ai_enabled": False,
         "snapshot_enabled": False,
         "session_scanner_enabled": False,
+        "inbox_auto_ingest": True,
     }
     params.update(overrides)
     return create_app(Settings(**params))
 
 
+# =========================================================
+# Baseline Regression Tests (v1.1.1 — all 7 preserved)
+# =========================================================
+
 def test_rule_classifier_scoring_and_prefixes():
-    # Regression P0-1: pitfall containing generic modal word "必须" must NOT become rule
     c_pitfall = classify_by_rules(
         "踩坑记录：遇到 SQLite database is locked 报错时必须开启 WAL 模式。", "backend"
     )
     assert c_pitfall["type"] == "pitfall"
 
-    # Weighted keywords without explicit prefix
     c_pitfall2 = classify_by_rules(
         "SQLite 出现 database is locked 报错异常，必须开启 WAL 模式才能修复。", "backend"
     )
@@ -52,7 +57,6 @@ def test_secret_scanner_patterns():
     assert contains_secret("token=github_pat_1234567890abcdefghijklmno") is True
     assert contains_secret("aws_key=AKIAIOSFODNN7EXAMPLE") is True
     assert contains_secret("mysql+pymysql://root:s3cr3t@127.0.0.1:3306/db") is True
-    # Do not block normal troubleshooting notes mentioning JWT structure
     assert contains_secret("Sample decoded header eyJhbGciOiJIUzI1NiJ9 used in doc") is False
 
 
@@ -72,12 +76,16 @@ def test_jsonl_nested_content_extraction():
 
 
 def test_full_asset_mcp_worker_and_snapshot_lifecycle(tmp_path: Path):
+    # Also verifies v1.2.0 acceptance #1: open local access when no API_TOKEN and no DB tokens exist
     app = make_test_app(tmp_path)
     with TestClient(app) as client:
         assert client.get("/health").status_code == 200
         assert "MCP Context Hub" in client.get("/").text
 
-        # Create Rule & Skill
+        ov = client.get("/api/overview").json()
+        assert ov["principal"]["auth_mode"] == "open"
+        assert ov["principal"]["is_admin"] is True
+
         r_rule = client.post(
             "/api/assets",
             json={
@@ -107,7 +115,6 @@ def test_full_asset_mcp_worker_and_snapshot_lifecycle(tmp_path: Path):
         assert r_skill.status_code == 200
         skill_id = r_skill.json()["id"]
 
-        # P1-6: Search term appearing past char 600 in content must still be found
         tail_search = client.post(
             "/api/mcp/test",
             json={"tool": "ctx_search", "arguments": {"query": "unique_tail_marker_99", "domain": "payments"}},
@@ -115,7 +122,6 @@ def test_full_asset_mcp_worker_and_snapshot_lifecycle(tmp_path: Path):
         assert tail_search["result"]["count"] == 1
         assert tail_search["result"]["results"][0]["id"] == rule_id
 
-        # MCP initialize, batch request, SSE 405, DELETE 405 (P0-5)
         assert client.get("/mcp", headers={"Accept": "text/event-stream"}).status_code == 405
         assert client.delete("/mcp").status_code == 405
 
@@ -140,7 +146,6 @@ def test_full_asset_mcp_worker_and_snapshot_lifecycle(tmp_path: Path):
             "ctx_submit",
         }
 
-        # P0-2: Archiving an asset blocks ctx_read by default, unless include_archived=True
         client.put(f"/api/assets/{skill_id}", json={"status": "archived"})
         read_blocked = client.post(
             "/api/mcp/test", json={"tool": "ctx_read", "arguments": {"id": skill_id}}
@@ -153,7 +158,6 @@ def test_full_asset_mcp_worker_and_snapshot_lifecycle(tmp_path: Path):
         assert read_explicit["isError"] is False
         client.put(f"/api/assets/{skill_id}", json={"status": "active"})
 
-        # MCP ctx_match_skills
         skill_call = client.post(
             "/mcp",
             json={
@@ -168,7 +172,6 @@ def test_full_asset_mcp_worker_and_snapshot_lifecycle(tmp_path: Path):
         )
         assert skill_id in skill_call.json()["result"]["content"][0]["text"]
 
-        # P0-1 + Async Worker Ingestion
         raw_note = "踩坑记录：遇到 SQLite database is locked 报错时必须开启 WAL 模式。"
         sub_call = client.post(
             "/mcp",
@@ -199,7 +202,6 @@ def test_full_asset_mcp_worker_and_snapshot_lifecycle(tmp_path: Path):
             time.sleep(0.1)
         assert pitfall_id is not None
 
-        # P1-8: Resubmitting identical note while active deduplicates; after deleting asset it succeeds
         dup_res = client.post(
             "/api/mcp/test",
             json={"tool": "ctx_submit", "arguments": {"domain": "backend", "raw_content": raw_note}},
@@ -214,7 +216,6 @@ def test_full_asset_mcp_worker_and_snapshot_lifecycle(tmp_path: Path):
         assert resub_res["result"].get("deduplicated") is not True
         assert resub_res["result"]["status"] == "queued"
 
-        # Rolling snapshots, diff, single restore, and empty-table guard (P1-10)
         snap1 = client.post("/api/snapshots/run", json={"force": False}).json()
         assert snap1["rotated"] is True
         snap2 = client.post("/api/snapshots/run", json={"force": False}).json()
@@ -227,24 +228,20 @@ def test_full_asset_mcp_worker_and_snapshot_lifecycle(tmp_path: Path):
         client.post("/api/snapshots/restore", json={"target": "latest", "asset_id": rule_id})
         assert client.get(f"/api/assets/{rule_id}").json()["title"] == "Never log raw card numbers"
 
-        # Empty-table guard: clear all assets via replace import and ensure non-forced snapshot refuses to wipe backup
         client.post("/api/import", json={"mode": "replace", "bundle": {"assets": []}})
         guard_snap = client.post("/api/snapshots/run", json={"force": False}).json()
         assert guard_snap["rotated"] is False
         assert "empty" in guard_snap["reason"].lower()
 
-        # Restore back from latest snapshot
         client.post("/api/snapshots/restore", json={"target": "latest"})
         bundle = client.get("/api/export").json()
-        assert bundle["format"] == "mcp-context-hub-export-v1"
+        assert bundle["format"] == "mcp-context-hub-export-v2"
         assert bundle["count"] >= 2
 
 
 def test_auth_middleware_cors_preflight_and_recovery(tmp_path: Path):
-    # P0-3: Auth + OPTIONS preflight
     app = make_test_app(tmp_path, api_token="top-secret-token")
     with TestClient(app) as client:
-        # Preflight OPTIONS must NOT return 401
         opt = client.options(
             "/api/overview",
             headers={
@@ -255,19 +252,19 @@ def test_auth_middleware_cors_preflight_and_recovery(tmp_path: Path):
         )
         assert opt.status_code == 200
 
-        # Unauthorized request returns 401 (including non-ASCII tokens without 500 crash)
         assert client.get("/api/overview").status_code == 401
         assert client.get("/api/overview", headers={"Authorization": "Bearer wrong"}).status_code == 401
-        assert client.get(
-            "/api/overview",
-            headers={"Authorization": "Bearer 中文token".encode("utf-8")},
-        ).status_code == 401
+        # Keep GitHub commit 28c6b1b fix: UTF-8 bytes for non-ASCII Authorization header
+        assert (
+            client.get(
+                "/api/overview", headers={"Authorization": "Bearer 中文token".encode("utf-8")}
+            ).status_code
+            == 401
+        )
 
-        # Authorized request succeeds
         ok = client.get("/api/overview", headers={"Authorization": "Bearer top-secret-token"})
         assert ok.status_code == 200
 
-    # P0-4: Simulate crash leaving an inbox row stuck in 'processing', verify restart recovers it
     db_file = tmp_path / "recovery.db"
     app1 = create_app(Settings(database_url=f"sqlite:///{db_file}", snapshot_enabled=False))
     app1.state.db_manager.init_db()
@@ -275,6 +272,7 @@ def test_auth_middleware_cors_preflight_and_recovery(tmp_path: Path):
         db.add(
             InboxItem(
                 id="stuck123",
+                namespace="global",
                 domain="ops",
                 raw_content="规则：所有生产变更必须先在灰度环境验证通过。",
                 source="crash-sim",
@@ -325,6 +323,7 @@ def test_session_scanner_with_jsonl_format(tmp_path: Path):
         tmp_path,
         session_scanner_enabled=False,
         session_scan_dirs=[str(scan_dir)],
+        session_scan_namespace="global",
         session_scan_domain="devops",
     )
     with TestClient(app) as client:
@@ -334,6 +333,7 @@ def test_session_scanner_with_jsonl_format(tmp_path: Path):
 
         deadline = time.time() + 5.0
         found = False
+        scanned_asset_id = None
         while time.time() < deadline:
             sr = client.post(
                 "/api/mcp/test",
@@ -347,7 +347,6 @@ def test_session_scanner_with_jsonl_format(tmp_path: Path):
             time.sleep(0.1)
         assert found
 
-        # P2-4 regression: delete asset, simulate restart (clear in-memory offsets), re-scan must NOT resurrect
         client.delete(f"/api/assets/{scanned_asset_id}")
         app.state.worker._scanned_offsets.clear()
         trig2 = client.post("/api/scanner/trigger").json()
@@ -364,10 +363,10 @@ def test_ai_cross_domain_cannot_modify_or_supersede_global_rule(tmp_path: Path, 
         ai_api_key="dummy-key-for-mock",
     )
     with TestClient(app) as client:
-        # Seed a global rule
         r_glob = client.post(
             "/api/assets",
             json={
+                "namespace": "global",
                 "type": "rule",
                 "domain": "global",
                 "title": "Global Security Red Line",
@@ -378,11 +377,11 @@ def test_ai_cross_domain_cannot_modify_or_supersede_global_rule(tmp_path: Path, 
         assert r_glob.status_code == 200
         glob_id = r_glob.json()["id"]
 
-        # Mock AI attempting to SUPERSEDE the global rule from a sub-project domain 'ai'
         def fake_classify_supersede(*_args, **_kwargs):
             return {
                 "action": "SUPERSEDE",
                 "target_id": glob_id,
+                "namespace": "crew-flink",
                 "type": "fact",
                 "domain": "ai",
                 "title": "Project AI local note",
@@ -390,14 +389,18 @@ def test_ai_cross_domain_cannot_modify_or_supersede_global_rule(tmp_path: Path, 
                 "content": "Local finding in project ai.",
                 "tags": ["ai"],
                 "triggers": [],
-                "reason": "Mock AI tried to supersede global rule",
+                "reason": "Mock AI tried to supersede cross-ns global rule",
             }
 
         monkeypatch.setattr(worker_mod, "classify_by_ai", fake_classify_supersede)
 
         sub1 = client.post(
             "/api/inbox",
-            json={"domain": "ai", "raw_content": "项目 AI 的一条局部经验记录，不应覆盖全局规则。"},
+            json={
+                "namespace": "crew-flink",
+                "domain": "ai",
+                "raw_content": "项目 AI 的一条局部经验记录，不应覆盖全局规则。",
+            },
         )
         assert sub1.status_code == 200
         inbox1_id = sub1.json()["item"]["id"]
@@ -408,37 +411,41 @@ def test_ai_cross_domain_cannot_modify_or_supersede_global_rule(tmp_path: Path, 
             items = client.get("/api/inbox").json()["items"]
             cur = next((x for x in items if x["id"] == inbox1_id), None)
             if cur and cur["status"] == "done":
-                assert "cross-domain" in (cur["process_note"] or "")
+                assert "cross-namespace" in (cur["process_note"] or "")
                 done1 = True
                 break
             time.sleep(0.05)
-        assert done1, "Inbox item 1 was not processed in time"
+        assert done1
 
-        # Global rule must still be active and untouched
         glob_after_supersede = client.get(f"/api/assets/{glob_id}").json()
         assert glob_after_supersede["status"] == "active"
         assert glob_after_supersede["title"] == "Global Security Red Line"
 
-        # Mock AI attempting to UPDATE the global rule from domain 'ai'
+        # Also test cross-namespace SAME domain ('global' domain in 'crew-flink' vs 'global' ns)
         def fake_classify_update(*_args, **_kwargs):
             return {
                 "action": "UPDATE",
                 "target_id": glob_id,
+                "namespace": "crew-flink",
                 "type": "rule",
-                "domain": "ai",
+                "domain": "global",
                 "title": "Hijacked Global Rule",
-                "summary": "Should fallback to ADD in domain ai.",
-                "content": "Attempted overwrite.",
+                "summary": "Should fallback to ADD in crew-flink.",
+                "content": "Attempted cross-namespace overwrite.",
                 "tags": ["ai"],
                 "triggers": [],
-                "reason": "Mock AI tried to update global rule",
+                "reason": "Mock AI tried to update cross-ns asset",
             }
 
         monkeypatch.setattr(worker_mod, "classify_by_ai", fake_classify_update)
 
         sub2 = client.post(
             "/api/inbox",
-            json={"domain": "ai", "raw_content": "另一条项目 AI 的经验，测试 AI UPDATE 跨全局保护。"},
+            json={
+                "namespace": "crew-flink",
+                "domain": "global",
+                "raw_content": "另一条在 crew-flink 下的经验，验证 AI UPDATE 无法跨 namespace 修改 global 资产。",
+            },
         )
         assert sub2.status_code == 200
         inbox2_id = sub2.json()["item"]["id"]
@@ -454,8 +461,512 @@ def test_ai_cross_domain_cannot_modify_or_supersede_global_rule(tmp_path: Path, 
                 done2 = True
                 break
             time.sleep(0.05)
-        assert done2, "Inbox item 2 was not processed in time"
+        assert done2
 
         glob_after_update = client.get(f"/api/assets/{glob_id}").json()
         assert glob_after_update["status"] == "active"
         assert glob_after_update["title"] == "Global Security Red Line"
+
+
+# =========================================================
+# v1.2.0 Acceptance Tests
+# =========================================================
+
+def test_namespace_acl_and_token_isolation(tmp_path: Path):
+    admin_hdr = {"Authorization": "Bearer super-admin-env-token"}
+    app = make_test_app(tmp_path, api_token="super-admin-env-token")
+
+    with TestClient(app) as client:
+        # Admin seeds assets across 3 namespaces: global, crew-flink, personal (with secret domain)
+        r_glob = client.post(
+            "/api/assets",
+            headers=admin_hdr,
+            json={
+                "namespace": "global",
+                "type": "rule",
+                "domain": "global",
+                "title": "Global Engineering Rule",
+                "summary": "Shared global guideline.",
+                "content": "Visible to crew-flink and admin.",
+            },
+        )
+        assert r_glob.status_code == 200
+
+        r_flink = client.post(
+            "/api/assets",
+            headers=admin_hdr,
+            json={
+                "namespace": "crew-flink",
+                "type": "pitfall",
+                "domain": "iceberg",
+                "title": "Flink Iceberg Checkpoint Timeout",
+                "summary": "Tune checkpoint timeout on SeaweedFS cold tier.",
+                "content": "Flink specific troubleshooting note.",
+            },
+        )
+        assert r_flink.status_code == 200
+        flink_id = r_flink.json()["id"]
+
+        r_personal = client.post(
+            "/api/assets",
+            headers=admin_hdr,
+            json={
+                "namespace": "personal",
+                "type": "fact",
+                "domain": "secret-diary-domain",
+                "title": "Personal Private Plan",
+                "summary": "Flink secret diary note only in personal namespace.",
+                "content": "Must never be visible to crew-flink token.",
+            },
+        )
+        assert r_personal.status_code == 200
+        personal_id = r_personal.json()["id"]
+
+        # Create scoped token: read=["crew-flink", "global"], write=["crew-flink"]
+        tok_resp = client.post(
+            "/api/tokens",
+            headers=admin_hdr,
+            json={
+                "label": "crew-flink-bot",
+                "allowed_read_ns": ["crew-flink", "global"],
+                "allowed_write_ns": ["crew-flink"],
+                "is_admin": False,
+            },
+        )
+        assert tok_resp.status_code == 200
+        scoped_token = tok_resp.json()["token"]
+        assert scoped_token.startswith("mch_")
+        scoped_hdr = {"Authorization": f"Bearer {scoped_token}"}
+
+        # Listing tokens must never expose raw token or token_hash
+        tok_list = client.get("/api/tokens", headers=admin_hdr).json()
+        assert tok_list["count"] == 1
+        assert "token_hash" not in tok_list["items"][0]
+
+        # 1. Search with scoped token: sees crew-flink, does NOT see personal, and available_domains does NOT leak secret-diary-domain
+        sr = client.post(
+            "/mcp",
+            headers=scoped_hdr,
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "ctx_search", "arguments": {"query": "Flink"}},
+            },
+        ).json()
+        sr_payload = json.loads(sr["result"]["content"][0]["text"])
+        found_ids = [r["id"] for r in sr_payload["results"]]
+        assert flink_id in found_ids
+        assert personal_id not in found_ids
+        assert "secret-diary-domain" not in sr_payload["available_domains"]
+
+        # 2. ctx_read on personal asset ID must fail as 'not found' (zero existence leakage)
+        rd = client.post(
+            "/mcp",
+            headers=scoped_hdr,
+            json={
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {"name": "ctx_read", "arguments": {"id": personal_id}},
+            },
+        ).json()
+        assert rd["result"]["isError"] is True
+        assert "not found" in rd["result"]["content"][0]["text"].lower()
+
+        # 3. /mcp?ns=personal must return 403 on both GET and POST
+        assert client.get("/mcp?ns=personal", headers=scoped_hdr).status_code == 403
+        assert (
+            client.post(
+                "/mcp?ns=personal",
+                headers=scoped_hdr,
+                json={"jsonrpc": "2.0", "id": 3, "method": "ping"},
+            ).status_code
+            == 403
+        )
+
+        # 4. ctx_submit writing to global or personal is rejected; writing to crew-flink succeeds
+        for forbidden_ns in ("global", "personal"):
+            sub_bad = client.post(
+                "/mcp",
+                headers=scoped_hdr,
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 4,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "ctx_submit",
+                        "arguments": {
+                            "namespace": forbidden_ns,
+                            "domain": "iceberg",
+                            "raw_content": "Attempting unauthorized write into forbidden namespace.",
+                        },
+                    },
+                },
+            ).json()
+            assert sub_bad["result"]["isError"] is True
+
+        sub_ok = client.post(
+            "/mcp",
+            headers=scoped_hdr,
+            json={
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/call",
+                "params": {
+                    "name": "ctx_submit",
+                    "arguments": {
+                        "namespace": "crew-flink",
+                        "domain": "iceberg",
+                        "raw_content": "踩坑：Flink Iceberg sink 需要开启 upsert 模式避免重复主键报错。",
+                    },
+                },
+            },
+        ).json()
+        assert sub_ok["result"]["isError"] is False
+
+        # 5. Non-admin token gets 403 on admin endpoints
+        assert client.get("/api/tokens", headers=scoped_hdr).status_code == 403
+        assert client.post("/api/snapshots/run", headers=scoped_hdr, json={"force": False}).status_code == 403
+        assert client.post("/api/snapshots/restore", headers=scoped_hdr, json={"target": "latest"}).status_code == 403
+        assert (
+            client.post(
+                "/api/import", headers=scoped_hdr, json={"mode": "replace", "bundle": {"assets": []}}
+            ).status_code
+            == 403
+        )
+        assert client.post("/api/scanner/trigger", headers=scoped_hdr).status_code == 403
+
+        # 6. API_TOKEN remains super-admin (can read personal & manage tokens)
+        assert client.get(f"/api/assets/{personal_id}", headers=admin_hdr).status_code == 200
+        assert client.get("/api/tokens", headers=admin_hdr).status_code == 200
+
+
+def test_scripts_module_download_etag_mcp_meta_snapshots_and_json_v2(tmp_path: Path):
+    admin_hdr = {"Authorization": "Bearer admin-tok"}
+    app = make_test_app(tmp_path, api_token="admin-tok")
+
+    with TestClient(app) as client:
+        # Create a Skill asset in crew-flink and link a Script to it
+        sk = client.post(
+            "/api/assets",
+            headers=admin_hdr,
+            json={
+                "namespace": "crew-flink",
+                "type": "skill",
+                "domain": "etl",
+                "title": "Clean Parquet Partition Script",
+                "summary": "Download and execute clean_parquet.py from hub.",
+                "content": "Run python3 clean_parquet.py --table orders",
+                "triggers": ["*.parquet", "clean parquet"],
+            },
+        ).json()
+        skill_id = sk["id"]
+
+        script_body = "#!/usr/bin/env python3\n# SECRET_CODE_MARKER_NEVER_IN_BM25\nprint('ok')\n"
+        expected_sha = hashlib.sha256(script_body.encode("utf-8")).hexdigest()
+
+        cr = client.post(
+            "/api/scripts",
+            headers=admin_hdr,
+            json={
+                "namespace": "crew-flink",
+                "domain": "etl",
+                "name": "clean_parquet.py",
+                "asset_id": skill_id,
+                "runtime": "python3",
+                "summary": "Prunes orphan parquet files.",
+                "content": script_body,
+            },
+        )
+        assert cr.status_code == 200
+        script_id = cr.json()["id"]
+        assert cr.json()["content_hash"] == expected_sha
+
+        # List endpoint must NOT include source code 'content'
+        lst = client.get("/api/scripts", headers=admin_hdr).json()
+        assert lst["count"] == 1
+        assert "content" not in lst["items"][0]
+        assert lst["items"][0]["download_url"] == "/scripts/crew-flink/clean_parquet.py"
+
+        # Download via /api/scripts/{id}/download & /scripts/{ns}/{name} + ETag/304 + X-Content-SHA256
+        dl1 = client.get(f"/api/scripts/{script_id}/download", headers=admin_hdr)
+        assert dl1.status_code == 200
+        assert dl1.text == script_body
+        assert dl1.headers["x-content-sha256"] == expected_sha
+        assert dl1.headers["etag"] == f'"{expected_sha}"'
+
+        dl2 = client.get("/scripts/crew-flink/clean_parquet.py", headers=admin_hdr)
+        assert dl2.status_code == 200
+        assert dl2.text == script_body
+
+        dl_304 = client.get(
+            "/scripts/crew-flink/clean_parquet.py",
+            headers={**admin_hdr, "If-None-Match": f'"{expected_sha}"'},
+        )
+        assert dl_304.status_code == 304
+
+        # Unauthorized token cannot download crew-flink script
+        tok_other = client.post(
+            "/api/tokens",
+            headers=admin_hdr,
+            json={"label": "guest", "allowed_read_ns": ["global"], "allowed_write_ns": []},
+        ).json()["token"]
+        guest_hdr = {"Authorization": f"Bearer {tok_other}"}
+        assert client.get("/scripts/crew-flink/clean_parquet.py", headers=guest_hdr).status_code in (403, 404)
+        assert client.get(f"/api/scripts/{script_id}/download", headers=guest_hdr).status_code in (403, 404)
+
+        # Script source code must NEVER appear in ctx_search BM25 results
+        bm25_res = client.post(
+            "/api/mcp/test",
+            headers=admin_hdr,
+            json={"tool": "ctx_search", "arguments": {"query": "SECRET_CODE_MARKER_NEVER_IN_BM25"}},
+        ).json()
+        assert bm25_res["result"]["count"] == 0
+
+        # ctx_read and ctx_match_skills attach ONLY lightweight script metadata (never content!)
+        rd = client.post(
+            "/api/mcp/test",
+            headers=admin_hdr,
+            json={"tool": "ctx_read", "arguments": {"id": skill_id}},
+        ).json()
+        assert rd["isError"] is False
+        linked = rd["result"]["scripts"]
+        assert len(linked) == 1
+        assert linked[0]["name"] == "clean_parquet.py"
+        assert linked[0]["sha256"] == expected_sha
+        assert linked[0]["download_url"] == "/scripts/crew-flink/clean_parquet.py"
+        assert "content" not in linked[0]
+
+        ms = client.post(
+            "/api/mcp/test",
+            headers=admin_hdr,
+            json={"tool": "ctx_match_skills", "arguments": {"file_paths": ["part-000.parquet"]}},
+        ).json()
+        assert ms["result"]["skills"][0]["scripts"][0]["name"] == "clean_parquet.py"
+        assert "content" not in ms["result"]["skills"][0]["scripts"][0]
+
+        # Rolling snapshot covers scripts + empty-table guard + restore
+        snap = client.post("/api/snapshots/run", headers=admin_hdr, json={"force": False}).json()
+        assert snap["rotated"] is True
+        assert snap["scripts_latest_count"] == 1
+
+        client.delete(f"/api/scripts/{script_id}", headers=admin_hdr)
+        guard = client.post("/api/snapshots/run", headers=admin_hdr, json={"force": False}).json()
+        assert guard["rotated"] is False
+        assert "scripts" in guard["reason"].lower() and "empty" in guard["reason"].lower()
+
+        rest = client.post("/api/snapshots/restore", headers=admin_hdr, json={"target": "latest"}).json()
+        assert rest["scripts_restored_count"] == 1
+        assert client.get("/scripts/crew-flink/clean_parquet.py", headers=admin_hdr).status_code == 200
+
+        # JSON v2 export & v1 backward-compatible import
+        v2_bundle = client.get("/api/export", headers=admin_hdr).json()
+        assert v2_bundle["format"] == "mcp-context-hub-export-v2"
+        assert v2_bundle["scripts_count"] == 1
+        assert v2_bundle["scripts"][0]["content"] == script_body
+
+        v1_bundle = {
+            "format": "mcp-context-hub-export-v1",
+            "assets": [
+                {
+                    "id": "legacy001",
+                    "type": "fact",
+                    "domain": "legacy",
+                    "title": "Legacy v1 Fact",
+                    "summary": "Imported from v1 without namespace or scripts.",
+                    "content": "Legacy body.",
+                }
+            ],
+        }
+        imp_v1 = client.post(
+            "/api/import", headers=admin_hdr, json={"mode": "merge", "bundle": v1_bundle}
+        ).json()
+        assert imp_v1["imported"] == 1
+        assert imp_v1["scripts_imported"] == 0
+        leg = client.get("/api/assets/legacy001", headers=admin_hdr).json()
+        assert leg["namespace"] == "global"
+
+
+def test_inbox_manual_approval_gate(tmp_path: Path):
+    db_file = tmp_path / "manual_gate.db"
+    cfg = Settings(
+        database_url=f"sqlite:///{db_file}",
+        ai_enabled=False,
+        snapshot_enabled=False,
+        session_scanner_enabled=False,
+        inbox_auto_ingest=False,
+    )
+    app1 = create_app(cfg)
+    with TestClient(app1) as client:
+        ov = client.get("/api/overview").json()
+        assert ov["config"]["inbox_auto_ingest"] is False
+
+        sub = client.post(
+            "/api/mcp/test",
+            json={
+                "tool": "ctx_submit",
+                "arguments": {
+                    "namespace": "global",
+                    "domain": "ops",
+                    "raw_content": "踩坑记录：关闭自动入库后，投稿必须人工审核才能进入正式库。",
+                },
+            },
+        ).json()
+        assert sub["isError"] is False
+        assert sub["result"]["status"] == "pending"
+        inbox_id = sub["result"]["inbox_id"]
+
+        time.sleep(0.3)
+        # Must NOT have entered assets automatically
+        assert client.get("/api/assets").json()["count"] == 0
+
+    # Restart server with INBOX_AUTO_INGEST=false -> still must NOT auto-ingest
+    app2 = create_app(cfg)
+    with TestClient(app2) as client:
+        time.sleep(0.3)
+        assert client.get("/api/assets").json()["count"] == 0
+
+        # Manually approve with optional override
+        ap = client.post(
+            f"/api/inbox/{inbox_id}/approve",
+            json={"domain": "ops-approved", "suggested_type": "pitfall"},
+        )
+        assert ap.status_code == 200
+        assert ap.json()["approved"] is True
+
+        deadline = time.time() + 5.0
+        ingested = False
+        while time.time() < deadline:
+            assets = client.get("/api/assets").json()["items"]
+            if len(assets) == 1:
+                assert assets[0]["domain"] == "ops-approved"
+                assert assets[0]["type"] == "pitfall"
+                ingested = True
+                break
+            time.sleep(0.1)
+        assert ingested, "Approved inbox item was not ingested by worker"
+
+
+def test_v111_database_auto_migration_adds_namespace(tmp_path: Path):
+    db_file = tmp_path / "legacy_v111.db"
+    # Pre-create a v1.1.1-style SQLite database WITHOUT the `namespace` column
+    conn = sqlite3.connect(db_file)
+    conn.executescript(
+        """
+        CREATE TABLE assets (
+            id VARCHAR(36) PRIMARY KEY,
+            type VARCHAR(16) NOT NULL,
+            domain VARCHAR(64) NOT NULL,
+            title VARCHAR(255) NOT NULL,
+            summary VARCHAR(500) NOT NULL,
+            content TEXT NOT NULL,
+            tags TEXT NOT NULL,
+            triggers TEXT NOT NULL,
+            status VARCHAR(16) NOT NULL,
+            source VARCHAR(64) NOT NULL,
+            created_at DATETIME NOT NULL,
+            updated_at DATETIME NOT NULL
+        );
+        INSERT INTO assets VALUES (
+            'old_asset_1', 'fact', 'backend', 'Pre-v1.2.0 Asset', 'Existing row',
+            'Stored before namespace existed', '[]', '[]', 'active', 'manual',
+            '2026-12-22 10:00:00', '2026-12-22 10:00:00'
+        );
+        CREATE TABLE inbox (
+            id VARCHAR(36) PRIMARY KEY,
+            domain VARCHAR(64) NOT NULL,
+            suggested_type VARCHAR(16),
+            title_hint VARCHAR(255),
+            raw_content TEXT NOT NULL,
+            source VARCHAR(64) NOT NULL,
+            content_hash VARCHAR(64) NOT NULL,
+            status VARCHAR(16) NOT NULL,
+            result_asset_id VARCHAR(36),
+            process_note TEXT,
+            created_at DATETIME NOT NULL,
+            processed_at DATETIME
+        );
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    # Boot v1.2.0 app on the legacy DB -> init_db() auto-adds namespace='global'
+    app = create_app(
+        Settings(
+            database_url=f"sqlite:///{db_file}",
+            snapshot_enabled=False,
+            session_scanner_enabled=False,
+        )
+    )
+    with TestClient(app) as client:
+        res = client.get("/api/assets/old_asset_1")
+        assert res.status_code == 200
+        assert res.json()["namespace"] == "global"
+        assert res.json()["title"] == "Pre-v1.2.0 Asset"
+
+        # Writing a new asset in another namespace works seamlessly
+        created = client.post(
+            "/api/assets",
+            json={
+                "namespace": "team",
+                "type": "rule",
+                "domain": "backend",
+                "title": "Post-upgrade Rule",
+                "content": "Works after migration.",
+            },
+        )
+        assert created.status_code == 200
+        assert created.json()["namespace"] == "team"
+
+
+def test_v120_qa_hardening_regressions(tmp_path: Path):
+    app = make_test_app(tmp_path, api_token="admin-secret", inbox_auto_ingest=False)
+    with TestClient(app) as client:
+        adm = {"Authorization": "Bearer admin-secret"}
+
+        # 1. Demoting an admin token without passing allowed_*_ns clears wildcards
+        tk = client.post("/api/tokens", headers=adm, json={"label": "temp-admin", "is_admin": True}).json()
+        demoted = client.put(
+            f"/api/tokens/{tk['item']['id']}", headers=adm, json={"is_admin": False}
+        ).json()
+        assert demoted["is_admin"] is False
+        assert demoted["allowed_read_ns"] == ["global"]
+        assert demoted["allowed_write_ns"] == []
+
+        # 2. Approving inbox item with namespace/domain override recomputes content_hash
+        note = "踩坑记录：连接池超时必须配置回收周期避免断连报错。"
+        sub = client.post(
+            "/api/inbox", headers=adm, json={"namespace": "global", "domain": "d1", "raw_content": note}
+        ).json()
+        old_hash = sub["item"]["content_hash"]
+        ap = client.post(
+            f"/api/inbox/{sub['item']['id']}/approve",
+            headers=adm,
+            json={"namespace": "crew-a", "domain": "d2"},
+        ).json()
+        assert ap["item"]["content_hash"] != old_hash
+        dup = client.post(
+            "/api/inbox", headers=adm, json={"namespace": "crew-a", "domain": "d2", "raw_content": note}
+        ).json()
+        assert dup["deduplicated"] is True
+
+        # 3. Restricted token cannot link a script to an unauthorized namespace's asset_id
+        priv = client.post(
+            "/api/assets",
+            headers=adm,
+            json={"namespace": "personal", "type": "skill", "title": "Private Skill"},
+        ).json()
+        crew_tok = client.post(
+            "/api/tokens",
+            headers=adm,
+            json={"label": "crew-a", "allowed_read_ns": ["crew-a", "global"], "allowed_write_ns": ["crew-a"]},
+        ).json()
+        crew_h = {"Authorization": f"Bearer {crew_tok['token']}"}
+        bad_link = client.post(
+            "/api/scripts",
+            headers=crew_h,
+            json={"namespace": "crew-a", "name": "x.py", "asset_id": priv["id"], "content": "print(1)"},
+        )
+        assert bad_link.status_code == 404

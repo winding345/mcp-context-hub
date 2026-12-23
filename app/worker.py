@@ -23,13 +23,13 @@ from app.database import (
     dumps_list,
     loads_list,
     new_id,
+    normalize_namespace,
     utcnow,
 )
 from app.search import InMemorySearchIndex
 
 logger = logging.getLogger("mcp_context_hub.worker")
 
-# Pragmatic secret patterns (covers major cloud/git/LLM keys & DB credentials, avoids blocking example JWTs)
 _SECRET_PATTERNS = [
     re.compile(r"sk-[a-zA-Z0-9_\-]{20,}"),
     re.compile(r"ghp_[a-zA-Z0-9]{20,}"),
@@ -42,7 +42,6 @@ _SECRET_PATTERNS = [
     re.compile(r"(?:mysql|postgres|postgresql|mongodb|redis)(?:\+[a-z0-9]+)?://[^:\s/@]+:[^@\s/]+@"),
 ]
 
-# Explicit leading prefixes take highest priority over keyword scoring
 _PREFIX_RULES: List[Tuple[str, re.Pattern]] = [
     ("pitfall", re.compile(r"^(?:#*\s*)?(?:踩坑(?:记录|复盘|总结)?|坑点|避坑|故障排查|pitfall)\s*[:：\-]", re.I)),
     ("rule", re.compile(r"^(?:#*\s*)?(?:规则|红线|规范|铁律|禁令|rule)\s*[:：\-]", re.I)),
@@ -51,7 +50,6 @@ _PREFIX_RULES: List[Tuple[str, re.Pattern]] = [
     ("fact", re.compile(r"^(?:#*\s*)?(?:事实|背景|说明|fact)\s*[:：\-]", re.I)),
 ]
 
-# Weighted keyword scoring avoids generic modal words ("必须", "always") overriding specific signals ("踩坑", "报错")
 _WEIGHTED_KEYWORDS: Dict[str, List[Tuple[str, float]]] = {
     "rule": [
         ("严禁", 3.5),
@@ -119,9 +117,11 @@ _HASHTAG_RE = re.compile(r"(?:^|\s)#([a-zA-Z0-9_\-\u4e00-\u9fff]{2,24})")
 _BACKTICK_RE = re.compile(r"`([a-zA-Z0-9_.\-]{2,32})`")
 
 
-def compute_content_hash(domain: str, raw_content: str) -> str:
-    norm = f"{domain.strip().lower()}::{' '.join(raw_content.strip().split())}"
-    return hashlib.sha256(norm.encode("utf-8")).hexdigest()
+def compute_content_hash(domain: str, raw_content: str, namespace: str = "global") -> str:
+    ns_norm = normalize_namespace(namespace).lower()
+    dom_norm = (domain or "global").strip().lower() or "global"
+    body_norm = " ".join(raw_content.strip().split())
+    return hashlib.sha256(f"{ns_norm}::{dom_norm}::{body_norm}".encode("utf-8")).hexdigest()
 
 
 def contains_secret(text: str) -> bool:
@@ -129,12 +129,6 @@ def contains_secret(text: str) -> bool:
 
 
 def extract_text_from_jsonl_record(obj: Any) -> List[str]:
-    """
-    Extract readable text from diverse JSONL session formats:
-    - Plain {"content": "..."} / {"text": "..."}
-    - Claude Code / OpenAI / Codex {"message": {"content": "..." or [{"type": "text", "text": "..."}]}}
-    - Nested {"payload": {"content": ...}} or {"parts": [{"text": "..."}]}
-    """
     out: List[str] = []
 
     def _collect(val: Any) -> None:
@@ -149,7 +143,6 @@ def extract_text_from_jsonl_record(obj: Any) -> List[str]:
                     if s:
                         out.append(s)
                 elif isinstance(item, dict):
-                    # Standard content blocks: {"type": "text", "text": "..."} or {"type": "output_text", ...}
                     if "text" in item and isinstance(item["text"], str):
                         s = item["text"].strip()
                         if s:
@@ -188,8 +181,8 @@ def classify_by_rules(
     domain: str,
     suggested_type: Optional[str] = None,
     title_hint: Optional[str] = None,
+    namespace: str = "global",
 ) -> Dict[str, Any]:
-    """Fast, deterministic prefix + weighted-score classifier (zero AI cost)."""
     text = raw_content.strip()
     lowered = text.lower()
     first_line = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
@@ -201,14 +194,12 @@ def classify_by_rules(
         asset_type = suggested_type
         reason = f"Used explicit suggested_type '{suggested_type}'"
     else:
-        # 1. Explicit leading prefix check
         for candidate, pattern in _PREFIX_RULES:
             if pattern.match(first_line):
                 asset_type = candidate
                 reason = f"Matched explicit prefix for '{candidate}'"
                 break
 
-        # 2. Weighted keyword scoring (prevents generic words like '必须' from hijacking pitfalls)
         if asset_type is None:
             scores: Dict[str, float] = {k: 0.0 for k in _WEIGHTED_KEYWORDS}
             for cat, pairs in _WEIGHTED_KEYWORDS.items():
@@ -254,6 +245,7 @@ def classify_by_rules(
     return {
         "action": "ADD",
         "target_id": None,
+        "namespace": normalize_namespace(namespace),
         "type": asset_type,
         "domain": domain or "global",
         "title": title,
@@ -272,13 +264,13 @@ def classify_by_ai(
     suggested_type: Optional[str],
     title_hint: Optional[str],
     similar_assets: List[Dict[str, Any]],
+    namespace: str = "global",
 ) -> Dict[str, Any]:
-    """Optional OpenAI-compatible LLM classifier with four-state decision (ADD/UPDATE/SUPERSEDE/NOOP)."""
     existing_ctx = json.dumps(similar_assets, ensure_ascii=False, indent=2)
     system_prompt = (
         "You are a context librarian for a shared developer AI hub (MCP Context Hub). "
         "Classify the incoming note into one of: rule, skill, fact, decision, pitfall. "
-        "Compare it against existing active assets in the same domain and choose an action:\n"
+        "Compare it against existing active assets in the same namespace and domain and choose an action:\n"
         "- ADD: genuinely new asset\n"
         "- UPDATE: refines/enriches an existing asset (provide target_id from the given list)\n"
         "- SUPERSEDE: contradicts/replaces an outdated asset (provide target_id; the old one will be archived)\n"
@@ -287,6 +279,7 @@ def classify_by_ai(
         "Keep summary under 160 characters. Keep tags and triggers as short string arrays."
     )
     user_prompt = (
+        f"Namespace: {namespace}\n"
         f"Domain: {domain}\n"
         f"Suggested type: {suggested_type or 'none'}\n"
         f"Title hint: {title_hint or 'none'}\n\n"
@@ -327,6 +320,7 @@ def classify_by_ai(
     return {
         "action": action,
         "target_id": parsed.get("target_id"),
+        "namespace": normalize_namespace(namespace),
         "type": atype,
         "domain": domain or "global",
         "title": str(parsed.get("title") or title_hint or "Untitled Note")[:255],
@@ -341,8 +335,8 @@ def classify_by_ai(
 class BackgroundWorker:
     """
     Single background daemon thread handling:
-      1. Async inbox ingestion queue (rule-based or optional AI)
-      2. Daily idle rolling snapshot (assets -> assets_bak_latest -> assets_bak_prev)
+      1. Async inbox ingestion queue (auto-ingest or manual-approve mode)
+      2. Daily idle rolling snapshot (assets & scripts -> latest -> prev)
       3. Optional scheduled session directory scanner (off by default)
     """
 
@@ -370,7 +364,7 @@ class BackgroundWorker:
         self._load_pending_from_db()
         self._thread = threading.Thread(target=self._run_loop, name="mcp-context-hub-worker", daemon=True)
         self._thread.start()
-        logger.info("BackgroundWorker started.")
+        logger.info("BackgroundWorker started (inbox_auto_ingest=%s).", self.settings.inbox_auto_ingest)
 
     def stop(self) -> None:
         self._stop_event.set()
@@ -385,7 +379,6 @@ class BackgroundWorker:
         return self._queue.qsize()
 
     def _load_pending_from_db(self) -> None:
-        """Recover any interrupted 'processing' rows back to 'pending', then load all pending IDs."""
         with self.db_manager.session() as db:
             db.execute(
                 update(InboxItem)
@@ -393,6 +386,9 @@ class BackgroundWorker:
                 .values(status="pending", process_note="Recovered from interrupted processing")
             )
             db.commit()
+
+            if not self.settings.inbox_auto_ingest:
+                return
 
             rows = (
                 db.execute(
@@ -435,6 +431,7 @@ class BackgroundWorker:
             db.commit()
 
             raw_content = item.raw_content
+            namespace = normalize_namespace(item.namespace)
             domain = item.domain or "global"
             suggested_type = item.suggested_type
             title_hint = item.title_hint
@@ -452,24 +449,35 @@ class BackgroundWorker:
 
         plan: Dict[str, Any]
         if self.settings.ai_enabled and self.settings.ai_api_key:
-            similar = self.search_index.search(raw_content[:200], domain=domain, limit=5)
+            similar = self.search_index.search(
+                raw_content[:200], domain=domain, limit=5, allowed_ns=[namespace]
+            )
             try:
                 plan = classify_by_ai(
-                    self.settings, raw_content, domain, suggested_type, title_hint, similar
+                    self.settings,
+                    raw_content,
+                    domain,
+                    suggested_type,
+                    title_hint,
+                    similar,
+                    namespace=namespace,
                 )
             except Exception as exc:
                 logger.warning("AI classification failed, falling back to rules: %s", exc)
-                plan = classify_by_rules(raw_content, domain, suggested_type, title_hint)
+                plan = classify_by_rules(
+                    raw_content, domain, suggested_type, title_hint, namespace=namespace
+                )
                 plan["reason"] = f"Rule fallback (AI error: {exc})"
         else:
-            plan = classify_by_rules(raw_content, domain, suggested_type, title_hint)
+            plan = classify_by_rules(
+                raw_content, domain, suggested_type, title_hint, namespace=namespace
+            )
 
         now = utcnow()
         action = plan["action"]
         created_or_updated_asset: Optional[Asset] = None
         archived_old_id: Optional[str] = None
         guard_note = ""
-        allowed_domains = {domain}
 
         with self.db_manager.session() as db:
             item = db.get(InboxItem, inbox_id)
@@ -487,7 +495,12 @@ class BackgroundWorker:
 
             if action == "UPDATE" and plan.get("target_id"):
                 existing = db.get(Asset, plan["target_id"])
-                if existing and existing.status == "active" and existing.domain in allowed_domains:
+                if (
+                    existing
+                    and existing.status == "active"
+                    and (existing.namespace or "global") == namespace
+                    and existing.domain == domain
+                ):
                     existing.type = plan["type"]
                     existing.title = plan["title"]
                     existing.summary = plan["summary"]
@@ -498,22 +511,30 @@ class BackgroundWorker:
                     created_or_updated_asset = existing
                 else:
                     action = "ADD"
-                    guard_note = " [fallback ADD: target missing, archived, or cross-domain]"
+                    guard_note = " [fallback ADD: target missing, archived, or cross-namespace/domain]"
 
             if action in {"ADD", "SUPERSEDE"}:
                 if action == "SUPERSEDE" and plan.get("target_id"):
                     old = db.get(Asset, plan["target_id"])
-                    if old and old.status == "active" and old.domain in allowed_domains:
+                    if (
+                        old
+                        and old.status == "active"
+                        and (old.namespace or "global") == namespace
+                        and old.domain == domain
+                    ):
                         old.status = "archived"
                         old.updated_at = now
                         archived_old_id = old.id
                     else:
-                        guard_note = " [supersede target ignored: missing, archived, or cross-domain]"
+                        guard_note = (
+                            " [supersede target ignored: missing, archived, or cross-namespace/domain]"
+                        )
 
                 if action == "ADD" and not (self.settings.ai_enabled and self.settings.ai_api_key):
                     dup = db.execute(
                         select(Asset).where(
                             Asset.status == "active",
+                            Asset.namespace == namespace,
                             Asset.domain == domain,
                             Asset.title == plan["title"],
                         )
@@ -530,6 +551,7 @@ class BackgroundWorker:
                 if created_or_updated_asset is None:
                     created_or_updated_asset = Asset(
                         id=new_id(),
+                        namespace=namespace,
                         type=plan["type"],
                         domain=domain,
                         title=plan["title"],
@@ -567,7 +589,6 @@ class BackgroundWorker:
             return
         now_local = datetime.now()
         today = now_local.date()
-        # Use >= so laptops/desktops waking up after SNAPSHOT_HOUR still take once-daily snapshot
         if now_local.hour >= self.settings.snapshot_hour and self._last_snapshot_date != today:
             try:
                 res = self.db_manager.run_rolling_snapshot(force=False)
@@ -586,19 +607,17 @@ class BackgroundWorker:
         try:
             found = self.scan_session_directories()
             if found:
-                logger.info("Session scanner enqueued %d candidate notes.", found)
+                logger.info("Session scanner recorded %d candidate notes.", found)
         except Exception as exc:
             logger.exception("Session scanner error: %s", exc)
 
     def scan_session_directories(self) -> int:
-        """
-        Scans configured session export folders (.md / .txt / .jsonl) for explicitly marked
-        context blocks (CTX: / @ctx / [CTX]) and submits them into the standard inbox queue.
-        """
         enqueued = 0
         marker_re = re.compile(
             r"(?:^|\n)(?:CTX:|@ctx|\[CTX\]|KB:|@kb|\[KB\])\s*(.+?)(?=\n\n|\Z)", re.S | re.I
         )
+        target_ns = normalize_namespace(self.settings.session_scan_namespace)
+        target_domain = self.settings.session_scan_domain
 
         for raw_dir in self.settings.session_scan_dirs:
             base = Path(raw_dir).expanduser()
@@ -641,9 +660,8 @@ class BackgroundWorker:
                 for snippet in matches:
                     if contains_secret(snippet):
                         continue
-                    chash = compute_content_hash(self.settings.session_scan_domain, snippet)
+                    chash = compute_content_hash(target_domain, snippet, namespace=target_ns)
                     with self.db_manager.session() as db:
-                        # Keep session-scanner strictly idempotent across restarts even if an asset was deleted
                         already_scanned = db.execute(
                             select(InboxItem.id).where(
                                 InboxItem.source == "session-scanner",
@@ -656,7 +674,8 @@ class BackgroundWorker:
                             continue
                         inbox = InboxItem(
                             id=new_id(),
-                            domain=self.settings.session_scan_domain,
+                            namespace=target_ns,
+                            domain=target_domain,
                             raw_content=snippet,
                             source="session-scanner",
                             content_hash=chash,
@@ -665,7 +684,10 @@ class BackgroundWorker:
                         )
                         db.add(inbox)
                         db.commit()
-                        self.enqueue(inbox.id)
-                        enqueued += 1
+                        inbox_id = inbox.id
+
+                    if self.settings.inbox_auto_ingest:
+                        self.enqueue(inbox_id)
+                    enqueued += 1
 
         return enqueued

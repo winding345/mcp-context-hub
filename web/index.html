@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MCP Context Hub — Rules · Skills · Knowledge</title>
+  <title>MCP Context Hub — Rules · Skills · Scripts · Knowledge</title>
   <style>
     :root {
       --bg: #0b0e14;
@@ -31,6 +31,8 @@
       --c-decision-bg: rgba(168, 85, 247, 0.14);
       --c-pitfall: #f59e0b;
       --c-pitfall-bg: rgba(245, 158, 11, 0.14);
+      --c-ns: #06b6d4;
+      --c-ns-bg: rgba(6, 182, 212, 0.14);
 
       --radius: 12px;
       --radius-sm: 8px;
@@ -63,7 +65,7 @@
     /* App Shell */
     .shell { display: flex; height: 100vh; overflow: hidden; }
     .sidebar {
-      width: 256px; flex-shrink: 0; background: var(--bg-elev);
+      width: 260px; flex-shrink: 0; background: var(--bg-elev);
       border-right: 1px solid var(--border); display: flex; flex-direction: column;
       padding: 18px 14px; gap: 18px;
     }
@@ -102,7 +104,7 @@
       color: var(--text-muted); padding: 6px 10px; border-radius: var(--radius-sm);
       background: var(--bg-input); border: 1px solid var(--border);
     }
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: #10b981; box-shadow: 0 0 8px #10b981; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #10b981; box-shadow: 0 0 8px #10b981; flex-shrink: 0; }
     .theme-row { display: flex; gap: 8px; }
     .btn-subtle {
       flex: 1; padding: 7px 10px; border-radius: var(--radius-sm);
@@ -128,7 +130,7 @@
       display: flex; align-items: center; justify-content: space-between;
       flex-wrap: wrap; gap: 16px; margin-bottom: 22px;
     }
-    .page-title h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+    .page-title h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .page-title p { color: var(--text-muted); font-size: 13px; margin-top: 2px; }
     .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
@@ -139,6 +141,8 @@
     }
     .btn-primary { background: var(--accent); color: #fff; box-shadow: 0 4px 12px rgba(99, 102, 241, 0.28); }
     .btn-primary:hover { background: var(--accent-hover); transform: translateY(-1px); }
+    .btn-success { background: rgba(16, 185, 129, 0.16); color: #10b981; border-color: rgba(16, 185, 129, 0.32); }
+    .btn-success:hover { background: #10b981; color: #fff; }
     .btn-outline { border-color: var(--border-strong); background: var(--bg-card); color: var(--text); }
     .btn-outline:hover { background: var(--bg-hover); }
     .btn-danger { background: rgba(244, 63, 94, 0.14); color: #f43f5e; border-color: rgba(244, 63, 94, 0.25); }
@@ -157,11 +161,11 @@
 
     /* Filter Bar */
     .toolbar {
-      display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
       margin-bottom: 18px; padding: 12px 14px; background: var(--bg-elev);
       border: 1px solid var(--border); border-radius: var(--radius);
     }
-    .search-wrap { position: relative; flex: 1; min-width: 220px; }
+    .search-wrap { position: relative; flex: 1; min-width: 200px; }
     .search-wrap input {
       width: 100%; padding: 8px 12px 8px 34px; border-radius: var(--radius-sm);
       border: 1px solid var(--border); background: var(--bg-input); outline: none;
@@ -182,7 +186,7 @@
       background: var(--bg-input); outline: none; font-size: 13px;
     }
 
-    /* Asset Cards */
+    /* Cards */
     .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
     .asset-card {
       background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius);
@@ -191,7 +195,7 @@
     }
     .asset-card:hover { border-color: var(--accent); transform: translateY(-2px); box-shadow: var(--shadow); }
     .asset-card.archived { opacity: 0.65; }
-    .card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
     .badge {
       display: inline-flex; align-items: center; gap: 5px;
       font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
@@ -202,6 +206,7 @@
     .badge-fact { background: var(--c-fact-bg); color: var(--c-fact); }
     .badge-decision { background: var(--c-decision-bg); color: var(--c-decision); }
     .badge-pitfall { background: var(--c-pitfall-bg); color: var(--c-pitfall); }
+    .badge-ns { background: var(--c-ns-bg); color: var(--c-ns); text-transform: none; font-family: var(--font-mono); font-weight: 600; }
     .badge-muted { background: var(--bg-hover); color: var(--text-muted); text-transform: none; font-weight: 500; }
 
     .card-title { font-size: 15px; font-weight: 650; line-height: 1.35; color: var(--text); }
@@ -218,7 +223,7 @@
     .chip-trigger { border-color: rgba(16, 185, 129, 0.35); color: var(--c-skill); background: var(--c-skill-bg); }
     .card-foot {
       margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border);
-      display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--text-dim);
+      display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--text-dim); gap: 8px;
     }
 
     /* Tables & Panels */
@@ -255,6 +260,7 @@
 
     /* Form Controls */
     .form-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    .form-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
     .form-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
     .form-field label { font-size: 12px; font-weight: 600; color: var(--text-muted); }
     .form-field input, .form-field select, .form-field textarea {
@@ -311,7 +317,7 @@
     pre.code-out {
       background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-sm);
       padding: 14px; font-family: var(--font-mono); font-size: 12px; overflow-x: auto;
-      max-height: 380px; white-space: pre-wrap; word-break: break-word;
+      max-height: 360px; white-space: pre-wrap; word-break: break-word;
     }
 
     .tabs { display: inline-flex; background: var(--bg-input); padding: 3px; border-radius: 8px; border: 1px solid var(--border); gap: 3px; }
@@ -340,7 +346,7 @@
       .nav { flex-direction: row; overflow-x: auto; }
       .sidebar-foot { display: none; }
       .main { padding: 18px 16px; }
-      .form-grid, .diff-cols { grid-template-columns: 1fr; }
+      .form-grid, .form-grid-3, .diff-cols { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -352,7 +358,7 @@
       <div class="brand-icon">CTX</div>
       <div class="brand-text">
         <h1>MCP Context Hub</h1>
-        <span>Rules · Skills · Knowledge</span>
+        <span>Rules · Skills · Scripts · KB</span>
       </div>
     </div>
 
@@ -360,6 +366,10 @@
       <button class="nav-item active" data-view="assets" onclick="switchView('assets')">
         <span class="nav-left">📚 上下文资产</span>
         <span class="nav-badge" id="badge-assets">0</span>
+      </button>
+      <button class="nav-item" data-view="scripts" onclick="switchView('scripts')">
+        <span class="nav-left">🧩 脚本仓库</span>
+        <span class="nav-badge" id="badge-scripts">0</span>
       </button>
       <button class="nav-item" data-view="inbox" onclick="switchView('inbox')">
         <span class="nav-left">📥 异步收件箱</span>
@@ -374,7 +384,7 @@
         <span class="nav-badge">5</span>
       </button>
       <button class="nav-item" data-view="system" onclick="switchView('system')">
-        <span class="nav-left">⚙️ 系统与接入</span>
+        <span class="nav-left">⚙️ 系统与令牌</span>
       </button>
     </nav>
 
@@ -397,8 +407,8 @@
       <!-- 401 Auth Guidance Banner -->
       <div id="auth-banner" class="auth-banner">
         <div>
-          <strong>🔒 服务端已开启访问令牌（API_TOKEN）校验</strong>
-          <span style="font-size:12px; color:var(--text-muted); margin-left:8px;">请在「系统与接入」页面填写 Bearer Token 以解锁数据浏览与编辑。</span>
+          <strong>🔒 服务端已开启访问令牌（API_TOKEN / Token ACL）校验</strong>
+          <span style="font-size:12px; color:var(--text-muted); margin-left:8px;">请在「系统与令牌」页面填写 Bearer Token 以解锁对应 Namespace 的浏览与编辑。</span>
         </div>
         <button class="btn btn-primary btn-sm" onclick="switchView('system')">前往填写 Token</button>
       </div>
@@ -408,7 +418,7 @@
         <div class="page-header">
           <div class="page-title">
             <h2>上下文资产库</h2>
-            <p>统一管理多 Agent 共享的规则红线（Rule）、技能与本地脚本（Skill）及长期知识（Fact / Decision / Pitfall）</p>
+            <p>按 Namespace 强隔离管理多 Agent 共享的规则红线（Rule）、技能手册（Skill）及长期知识（Fact / Decision / Pitfall）</p>
           </div>
           <div class="actions">
             <button class="btn btn-outline" onclick="openInboxQuickModal()">📥 模拟 AI 投稿</button>
@@ -431,8 +441,11 @@
             <button class="pill" data-type="decision" onclick="setTypeFilter('decision')">Decision</button>
             <button class="pill" data-type="pitfall" onclick="setTypeFilter('pitfall')">Pitfall</button>
           </div>
+          <select class="select-ctrl" id="ns-filter" onchange="loadAssets()">
+            <option value="all">全部 Namespace</option>
+          </select>
           <select class="select-ctrl" id="domain-filter" onchange="loadAssets()">
-            <option value="all">全部域 (Domains)</option>
+            <option value="all">全部 Domain</option>
           </select>
           <select class="select-ctrl" id="status-filter" onchange="loadAssets()">
             <option value="active">生效中 (Active)</option>
@@ -444,12 +457,58 @@
         <div id="asset-grid" class="card-grid"></div>
       </section>
 
-      <!-- VIEW 2: INBOX -->
+      <!-- VIEW 2: SCRIPTS REPOSITORY -->
+      <section id="view-scripts" class="view">
+        <div class="page-header">
+          <div class="page-title">
+            <h2>脚本仓库（Scripts）</h2>
+            <p>集中托管可执行脚本源码（不进 BM25、不耗 LLM Token），提供 HTTP 直链下载、SHA-256 与 ETag/304 缓存校验</p>
+          </div>
+          <div class="actions">
+            <button class="btn btn-outline" onclick="document.getElementById('script-upload-file').click()">⬆️ 上传本地脚本</button>
+            <input type="file" id="script-upload-file" style="display:none;" onchange="handleScriptFileUpload(event)" />
+            <button class="btn btn-primary" onclick="openScriptModal(null)">＋ 新建脚本</button>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div class="search-wrap">
+            <span class="search-icon">🔍</span>
+            <input id="script-search" type="text" placeholder="按脚本文件名、运行环境或用途说明筛选..." oninput="debouncedLoadScripts()" />
+          </div>
+          <select class="select-ctrl" id="script-ns-filter" onchange="loadScripts()">
+            <option value="all">全部 Namespace</option>
+          </select>
+          <select class="select-ctrl" id="script-domain-filter" onchange="loadScripts()">
+            <option value="all">全部 Domain</option>
+          </select>
+        </div>
+
+        <div class="panel" style="padding:0; overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>脚本文件名 / 用途</th>
+                <th style="width:150px;">Namespace / Domain</th>
+                <th style="width:110px;">运行环境</th>
+                <th style="width:155px;">SHA-256 / 更新时间</th>
+                <th style="width:230px;">下载与管理</th>
+              </tr>
+            </thead>
+            <tbody id="scripts-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- VIEW 3: INBOX -->
       <section id="view-inbox" class="view">
         <div class="page-header">
           <div class="page-title">
-            <h2>异步收件箱（Inbox Queue）</h2>
-            <p>AI 通过 <code>ctx_submit</code> 提交的原始记录会先落盘至此，由后台独立线程异步分类并写入资产表</p>
+            <h2>
+              异步收件箱（Inbox Queue）
+              <span id="inbox-mode-badge" class="badge badge-skill">自动入库</span>
+            </h2>
+            <p>AI 通过 <code>ctx_submit</code> 提交的原始记录先落盘至此；开启 <code>INBOX_AUTO_INGEST=false</code> 时需人工点击「批准入库」</p>
           </div>
           <div class="actions">
             <button class="btn btn-outline" onclick="loadInbox()">↻ 刷新队列</button>
@@ -460,7 +519,7 @@
         <div class="toolbar">
           <div class="pills" id="inbox-pills">
             <button class="pill active" data-istatus="all" onclick="setInboxFilter('all')">全部</button>
-            <button class="pill" data-istatus="pending" onclick="setInboxFilter('pending')">等待处理</button>
+            <button class="pill" data-istatus="pending" onclick="setInboxFilter('pending')">待审核 / 排队</button>
             <button class="pill" data-istatus="done" onclick="setInboxFilter('done')">已入库</button>
             <button class="pill" data-istatus="ignored" onclick="setInboxFilter('ignored')">已忽略</button>
             <button class="pill" data-istatus="failed" onclick="setInboxFilter('failed')">失败</button>
@@ -471,11 +530,11 @@
           <table>
             <thead>
               <tr>
-                <th style="width:105px;">状态</th>
-                <th style="width:110px;">域 / 来源</th>
+                <th style="width:110px;">状态</th>
+                <th style="width:145px;">NS / Domain / 来源</th>
                 <th>原始内容</th>
-                <th style="width:240px;">后台分类结果</th>
-                <th style="width:155px;">操作</th>
+                <th style="width:220px;">后台分类结果</th>
+                <th style="width:210px;">操作</th>
               </tr>
             </thead>
             <tbody id="inbox-tbody"></tbody>
@@ -483,23 +542,23 @@
         </div>
       </section>
 
-      <!-- VIEW 3: SNAPSHOTS -->
+      <!-- VIEW 4: SNAPSHOTS -->
       <section id="view-snapshots" class="view">
         <div class="page-header">
           <div class="page-title">
-            <h2>滚动快照与 JSON 迁移</h2>
-            <p>内置 <code>assets_bak_latest</code> 与 <code>assets_bak_prev</code> 两张同构备份表，每日闲时自动滚动，支持单条/整表秒级回滚</p>
+            <h2>滚动快照与 JSON v2 迁移</h2>
+            <p>内置 <code>assets</code> 与 <code>scripts</code> 的 <code>latest</code> / <code>prev</code> 同构备份表，每日闲时自动滚动，支持单条/整库回滚与 v1/v2 导出导入</p>
           </div>
           <div class="actions">
-            <button class="btn btn-outline" onclick="exportJson()">⬇️ 导出 JSON</button>
-            <button class="btn btn-outline" onclick="openImportModal()">⬆️ 导入 JSON</button>
-            <button class="btn btn-primary" onclick="runSnapshot(false)">📸 立即打快照</button>
+            <button class="btn btn-outline" onclick="exportJson()">⬇️ 导出 JSON (v2)</button>
+            <button class="btn btn-outline" onclick="openImportModal()">⬆️ 导入 JSON (v1/v2)</button>
+            <button class="btn btn-primary" id="btn-run-snap" onclick="runSnapshot(false)">📸 立即打快照</button>
           </div>
         </div>
 
         <div class="snap-grid" id="snap-cards"></div>
 
-        <div class="panel">
+        <div class="panel" id="snap-diff-panel">
           <div class="panel-head">
             <h3>与备份表差异对比（Diff）</h3>
             <div class="actions">
@@ -507,31 +566,35 @@
                 <button class="tab-btn active" id="diff-tab-latest" onclick="loadDiff('latest')">对比 Latest 快照</button>
                 <button class="tab-btn" id="diff-tab-prev" onclick="loadDiff('prev')">对比 Prev 快照</button>
               </div>
-              <button class="btn btn-danger btn-sm" onclick="restoreFullTable()">↩️ 整表回滚至当前选定快照</button>
+              <button class="btn btn-danger btn-sm" onclick="restoreFullTable()">↩️ 整库回滚至当前选定快照</button>
             </div>
           </div>
           <div id="diff-container"></div>
         </div>
       </section>
 
-      <!-- VIEW 4: MCP PLAYGROUND -->
+      <!-- VIEW 5: MCP PLAYGROUND -->
       <section id="view-playground" class="view">
         <div class="page-header">
           <div class="page-title">
             <h2>MCP 调试台</h2>
-            <p>在浏览器中直接模拟 AI 调用 <code>/mcp</code> 提供的 5 个标准工具，验证多层召回与异步入库</p>
+            <p>在浏览器中直接模拟 AI 调用 <code>/mcp</code> 提供的 5 个标准工具，验证 Namespace ACL、脚本联动与异步入库</p>
           </div>
         </div>
 
         <div class="panel">
-          <div class="form-grid">
+          <div class="form-grid-3">
             <div class="form-field">
               <label>选择 MCP 工具</label>
               <select id="mcp-tool-select" onchange="fillMcpPreset()"></select>
             </div>
             <div class="form-field">
+              <label>会话视角 Namespace（可选，模拟 ?ns=...）</label>
+              <input id="mcp-scoped-ns" type="text" placeholder="留空表示不收敛视角" />
+            </div>
+            <div class="form-field">
               <label>工具说明</label>
-              <div id="mcp-tool-desc" style="font-size:12px; color:var(--text-muted); padding:8px 0;"></div>
+              <div id="mcp-tool-desc" style="font-size:12px; color:var(--text-muted); padding:6px 0;"></div>
             </div>
           </div>
           <div class="form-field">
@@ -553,31 +616,56 @@
         </div>
       </section>
 
-      <!-- VIEW 5: SYSTEM -->
+      <!-- VIEW 6: SYSTEM & TOKENS -->
       <section id="view-system" class="view">
         <div class="page-header">
           <div class="page-title">
-            <h2>系统配置与多端接入指南</h2>
-            <p>查看当前运行参数，复制 MCP 客户端配置到 Claude Code、Codex、Cursor 等任意支持 MCP HTTP 的工具</p>
+            <h2>系统配置与访问令牌（Namespace ACL）</h2>
+            <p>管理无账号体系的轻量 Bearer Token 与读写 Namespace 权限边界，一键生成各端 AI 客户端配置</p>
           </div>
         </div>
 
         <div class="panel">
           <div class="panel-head">
-            <h3>当前运行环境</h3>
-            <button class="btn btn-outline btn-sm" onclick="triggerScanner()">🔎 手动触发一次会话扫描</button>
+            <h3>当前运行环境与身份视角</h3>
+            <button class="btn btn-outline btn-sm" id="btn-trigger-scan" onclick="triggerScanner()">🔎 手动触发一次会话扫描</button>
           </div>
           <div id="sys-config-grid" class="kpi-grid" style="margin-bottom:0;"></div>
         </div>
 
         <div class="panel">
           <div class="panel-head">
-            <h3>可选访问令牌（Bearer Token）</h3>
+            <h3>当前浏览器访问令牌（Bearer Token）</h3>
           </div>
-          <p style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">仅当你在 <code>.env</code> 中配置了 <code>API_TOKEN</code> 时需要填写，保存在当前浏览器本地。</p>
-          <div style="display:flex; gap:10px; max-width:480px;">
-            <input id="token-input" type="password" placeholder="输入 API_TOKEN（留空表示无鉴权）" style="flex:1; padding:8px 12px; border-radius:8px; border:1px solid var(--border); background:var(--bg-input);" />
-            <button class="btn btn-primary btn-sm" onclick="saveToken()">保存令牌</button>
+          <p style="font-size:12px; color:var(--text-muted); margin-bottom:10px;">填写 <code>API_TOKEN</code>（超级管理员）或任意已创建的 <code>mch_...</code> 受限令牌，仅保存在当前浏览器本地。</p>
+          <div style="display:flex; gap:10px; max-width:520px;">
+            <input id="token-input" type="password" placeholder="输入 API_TOKEN 或 mch_...（留空表示免鉴权）" style="flex:1; padding:8px 12px; border-radius:8px; border:1px solid var(--border); background:var(--bg-input);" />
+            <button class="btn btn-primary btn-sm" onclick="saveToken()">保存并刷新</button>
+          </div>
+        </div>
+
+        <!-- Token ACL Management (Admin Only) -->
+        <div class="panel" id="tokens-panel">
+          <div class="panel-head">
+            <div>
+              <h3>访问令牌管理（Token → Namespace ACL）</h3>
+              <p style="font-size:12px; color:var(--text-muted); margin-top:2px;">仅管理员可见；原始 Token 仅在创建瞬间展示一次，数据库仅存 SHA-256 哈希。</p>
+            </div>
+            <button class="btn btn-primary btn-sm" onclick="openTokenModal()">＋ 新建访问令牌</button>
+          </div>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th>标识 (Label)</th>
+                  <th>可读 Namespaces</th>
+                  <th>可写 Namespaces</th>
+                  <th style="width:120px;">角色 / 状态</th>
+                  <th style="width:180px;">操作</th>
+                </tr>
+              </thead>
+              <tbody id="tokens-tbody"></tbody>
+            </table>
           </div>
         </div>
 
@@ -611,12 +699,16 @@
       </div>
     </div>
     <div class="modal-body">
-      <div class="form-grid">
+      <div class="form-grid-3">
+        <div class="form-field">
+          <label>Namespace（权限隔离边界）</label>
+          <input id="f-namespace" type="text" placeholder="global / personal / team" />
+        </div>
         <div class="form-field">
           <label>资产类型 (Type)</label>
           <select id="f-type">
             <option value="rule">rule — 规范 / 红线</option>
-            <option value="skill">skill — SOP 技能 / 本地脚本用法</option>
+            <option value="skill">skill — SOP 技能 / 脚本契约</option>
             <option value="fact">fact — 客观事实</option>
             <option value="decision">decision — 架构决策 (ADR)</option>
             <option value="pitfall">pitfall — 踩坑与排障</option>
@@ -624,7 +716,7 @@
         </div>
         <div class="form-field">
           <label>归属域 (Domain)</label>
-          <input id="f-domain" type="text" placeholder="global 或具体项目名" />
+          <input id="f-domain" type="text" placeholder="global 或业务模块名" />
         </div>
       </div>
 
@@ -651,7 +743,7 @@
 
       <div class="form-field" id="editor-wrap">
         <label>正文内容 (Markdown)</label>
-        <textarea id="f-content" placeholder="支持 Markdown 语法，Skill 可填写脚本路径、命令模板与注意事项..."></textarea>
+        <textarea id="f-content" placeholder="支持 Markdown 语法，Skill 推荐只写步骤与脚本调用契约，脚本真身放在「脚本仓库」..."></textarea>
       </div>
       <div class="form-field" id="preview-wrap" style="display:none;">
         <label>Markdown 渲染预览</label>
@@ -671,21 +763,83 @@
   </div>
 </div>
 
+<!-- Script Create/Edit Modal -->
+<div class="modal-backdrop" id="script-modal">
+  <div class="modal">
+    <div class="modal-head">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <h3 id="smodal-title">新建脚本</h3>
+        <span id="smodal-sha-badge" class="chip" style="display:none;"></span>
+      </div>
+      <button class="btn btn-outline btn-sm" onclick="closeModal('script-modal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid-3">
+        <div class="form-field">
+          <label>Namespace</label>
+          <input id="sf-namespace" type="text" placeholder="global" />
+        </div>
+        <div class="form-field">
+          <label>Domain</label>
+          <input id="sf-domain" type="text" placeholder="global" />
+        </div>
+        <div class="form-field">
+          <label>脚本文件名（Namespace 内唯一）</label>
+          <input id="sf-name" type="text" placeholder="merge_csv.py" />
+        </div>
+      </div>
+      <div class="form-grid">
+        <div class="form-field">
+          <label>运行环境 (Runtime)</label>
+          <input id="sf-runtime" type="text" placeholder="python3 / bash / node" />
+        </div>
+        <div class="form-field">
+          <label>关联 Skill 资产 ID（可选，供 ctx_read 返回下载链接）</label>
+          <select id="sf-asset-id">
+            <option value="">不关联</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-field">
+        <label>用途摘要 (Summary)</label>
+        <input id="sf-summary" type="text" placeholder="简短描述脚本用途与主要参数" />
+      </div>
+      <div class="form-field">
+        <label>脚本完整源码（不进 BM25，不占用 LLM Token）</label>
+        <textarea id="sf-content" style="min-height:260px;" placeholder="#!/usr/bin/env python3&#10;..."></textarea>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <div>
+        <button class="btn btn-danger btn-sm" id="btn-delete-script" style="display:none;" onclick="deleteCurrentScript()">删除脚本</button>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-outline" onclick="closeModal('script-modal')">取消</button>
+        <button class="btn btn-primary" onclick="saveScript()">保存脚本</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- Quick Inbox Submit Modal -->
 <div class="modal-backdrop" id="inbox-modal">
-  <div class="modal" style="max-width:620px;">
+  <div class="modal" style="max-width:640px;">
     <div class="modal-head">
       <h3>模拟 AI 异步投稿（ctx_submit）</h3>
       <button class="btn btn-outline btn-sm" onclick="closeModal('inbox-modal')">✕</button>
     </div>
     <div class="modal-body">
-      <div class="form-grid">
+      <div class="form-grid-3">
+        <div class="form-field">
+          <label>目标 Namespace</label>
+          <input id="ib-namespace" type="text" value="global" />
+        </div>
         <div class="form-field">
           <label>目标域 (Domain)</label>
           <input id="ib-domain" type="text" value="global" />
         </div>
         <div class="form-field">
-          <label>建议类型（可选，不填则由后台自动判定）</label>
+          <label>建议类型（可选）</label>
           <select id="ib-type">
             <option value="">自动识别 (Auto)</option>
             <option value="rule">rule</option>
@@ -702,14 +856,71 @@
       </div>
       <div class="form-field">
         <label>原始素材内容（至少 10 个字符）</label>
-        <textarea id="ib-content" placeholder="粘贴一段大白话经验、踩坑过程或本地脚本用法，提交后立即进入异步队列..."></textarea>
+        <textarea id="ib-content" placeholder="粘贴一段大白话经验、踩坑过程或脚本调用契约..."></textarea>
       </div>
     </div>
     <div class="modal-foot">
-      <span style="font-size:12px; color:var(--text-muted);">提交后会由后台线程异步分类入库</span>
+      <span id="ib-mode-hint" style="font-size:12px; color:var(--text-muted);">提交后将按当前入库策略处理</span>
       <div style="display:flex; gap:8px;">
         <button class="btn btn-outline" onclick="closeModal('inbox-modal')">取消</button>
-        <button class="btn btn-primary" onclick="submitQuickInbox()">投递至队列</button>
+        <button class="btn btn-primary" onclick="submitQuickInbox()">提交至收件箱</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Create Token Modal -->
+<div class="modal-backdrop" id="token-modal">
+  <div class="modal" style="max-width:620px;">
+    <div class="modal-head">
+      <h3>新建访问令牌（Namespace ACL）</h3>
+      <button class="btn btn-outline btn-sm" onclick="closeModal('token-modal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="token-form-section">
+        <div class="form-field">
+          <label>令牌标识 (Label)</label>
+          <input id="tk-label" type="text" placeholder="如 crew-flink / colleague-bob / personal" />
+        </div>
+        <div class="form-grid">
+          <div class="form-field">
+            <label>可读 Namespaces（逗号分隔，* 表示全部）</label>
+            <input id="tk-read-ns" type="text" value="global" placeholder="crew-flink, global" />
+          </div>
+          <div class="form-field">
+            <label>可写 Namespaces（逗号分隔，留空表示只读）</label>
+            <input id="tk-write-ns" type="text" value="" placeholder="crew-flink" />
+          </div>
+        </div>
+        <label style="display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer; margin-top:4px;">
+          <input id="tk-is-admin" type="checkbox" style="width:auto;" />
+          <span>授予管理员权限（is_admin=true，自动拥有 * 读写、快照与令牌管理权限）</span>
+        </label>
+      </div>
+
+      <div id="token-result-section" style="display:none;">
+        <div style="padding:12px 14px; border-radius:10px; background:var(--c-pitfall-bg); border:1px solid rgba(245,158,11,0.35); margin-bottom:14px; font-size:13px;">
+          <strong>⚠️ 请立即复制保存以下明文 Token</strong>：关闭弹窗后系统无法再次查看明文（数据库仅保存 SHA-256 哈希）。
+        </div>
+        <div class="form-field">
+          <label>一次性明文 Token</label>
+          <div style="display:flex; gap:8px;">
+            <input id="tk-created-plain" type="text" readonly style="font-family:var(--font-mono);" />
+            <button class="btn btn-primary btn-sm" onclick="copyTextById('tk-created-plain', '已复制明文 Token')">复制</button>
+          </div>
+        </div>
+        <div class="form-field">
+          <label>对应的 MCP 客户端接入配置（自动带上 Authorization 与 ?ns=...）</label>
+          <pre id="tk-created-mcp" class="code-out"></pre>
+          <button class="btn btn-outline btn-sm" style="width:fit-content; margin-top:6px;" onclick="copyTextById('tk-created-mcp', '已复制 MCP 配置')">📋 复制配置</button>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <span style="font-size:12px; color:var(--text-muted);">创建后若此前为免鉴权模式，将自动激活 Bearer 鉴权</span>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-outline" onclick="closeModal('token-modal')">关闭</button>
+        <button class="btn btn-primary" id="btn-create-token-submit" onclick="submitCreateToken()">生成令牌</button>
       </div>
     </div>
   </div>
@@ -719,15 +930,15 @@
 <div class="modal-backdrop" id="import-modal">
   <div class="modal" style="max-width:520px;">
     <div class="modal-head">
-      <h3>导入 JSON 资产包</h3>
+      <h3>导入 JSON 资产包（兼容 v1 / v2）</h3>
       <button class="btn btn-outline btn-sm" onclick="closeModal('import-modal')">✕</button>
     </div>
     <div class="modal-body">
       <div class="form-field">
         <label>导入模式</label>
         <select id="import-mode">
-          <option value="merge">合并模式 (Merge) — 按 ID 新增或更新，保留库内其他资产</option>
-          <option value="replace">覆盖模式 (Replace) — 清空当前主表后整库导入</option>
+          <option value="merge">合并模式 (Merge) — 按 ID 新增或更新，保留其他记录</option>
+          <option value="replace">覆盖模式 (Replace) — 仅管理员，清空主表与脚本表后整库导入</option>
         </select>
       </div>
       <div class="form-field">
@@ -754,7 +965,9 @@ const state = {
   inboxFilter: "all",
   diffTarget: "latest",
   editingAsset: null,
+  editingScript: null,
   assets: [],
+  scripts: [],
   mcpTools: [],
   overview: null,
   token: localStorage.getItem("mcp_context_hub_token") || "",
@@ -766,6 +979,7 @@ const MCP_PRESETS = {
   ctx_search: { query: "SQLite WAL", domain: "backend", limit: 5 },
   ctx_read: { id: "", include_archived: false },
   ctx_submit: {
+    namespace: "global",
     domain: "backend",
     raw_content: "踩坑记录：MySQL 8.0 使用 pymysql 连接池时需设置 pool_recycle=3600，避免 8 小时 wait_timeout 断开报错。",
     source: "playground",
@@ -784,8 +998,8 @@ async function apiFetch(url, opts = {}) {
   if (res.status === 401) {
     document.getElementById("auth-banner").classList.add("show");
     document.getElementById("status-dot").style.background = "#f59e0b";
-    document.getElementById("status-text").textContent = "需要 API_TOKEN";
-    throw new Error("未授权 (401)：请在「系统与接入」页面填写 API_TOKEN");
+    document.getElementById("status-text").textContent = "需要 Bearer Token";
+    throw new Error("未授权 (401)：请在「系统与令牌」页面填写有效令牌");
   }
   document.getElementById("auth-banner").classList.remove("show");
   if (!res.ok) {
@@ -812,6 +1026,22 @@ function esc(str) {
 function fmtTime(iso) {
   if (!iso) return "—";
   return iso.replace("T", " ").slice(0, 19);
+}
+
+function copyText(text, msg = "已复制") {
+  navigator.clipboard.writeText(text).then(() => toast(msg)).catch(() => toast("复制失败", "err"));
+}
+function copyTextById(id, msg) {
+  const el = document.getElementById(id);
+  copyText(el.value !== undefined ? el.value : el.textContent, msg);
+}
+
+function defaultWriteNs() {
+  const p = state.overview?.principal;
+  if (!p) return "global";
+  if (p.is_admin || (p.allowed_write_ns || []).includes("*")) return "global";
+  if ((p.allowed_write_ns || []).length >= 1) return p.allowed_write_ns[0];
+  return "global";
 }
 
 function renderMarkdown(md) {
@@ -849,10 +1079,11 @@ function switchView(view) {
   document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + view));
   document.querySelectorAll(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.view === view));
   if (view === "assets") loadAssets();
+  if (view === "scripts") loadScripts();
   if (view === "inbox") loadInbox();
   if (view === "snapshots") { loadSnapshots(); loadDiff(state.diffTarget); }
   if (view === "playground") loadMcpTools();
-  if (view === "system") renderSystemView();
+  if (view === "system") { renderSystemView(); loadTokens(); }
 }
 
 async function loadOverview() {
@@ -860,18 +1091,30 @@ async function loadOverview() {
     const data = await apiFetch("/api/overview");
     state.overview = data;
     document.getElementById("badge-assets").textContent = data.counts.active_assets;
-    document.getElementById("badge-inbox").textContent = data.counts.inbox_total;
+    document.getElementById("badge-scripts").textContent = data.counts.total_scripts || 0;
+    document.getElementById("badge-inbox").textContent = data.counts.inbox_pending > 0 ? `${data.counts.inbox_pending}/${data.counts.inbox_total}` : data.counts.inbox_total;
     document.getElementById("status-dot").style.background = "#10b981";
+    const roleTag = data.principal.is_admin ? "Admin" : data.principal.label;
     document.getElementById("status-text").textContent =
-      `${data.config.db_dialect.toUpperCase()} · ${data.config.ai_enabled ? "AI 分类" : "规则分类"}`;
+      `${data.config.db_dialect.toUpperCase()} · ${roleTag}`;
+
+    // Inbox mode badge
+    const modeBadge = document.getElementById("inbox-mode-badge");
+    if (data.config.inbox_auto_ingest) {
+      modeBadge.className = "badge badge-skill";
+      modeBadge.textContent = "自动入库模式";
+    } else {
+      modeBadge.className = "badge badge-pitfall";
+      modeBadge.textContent = "人工审核模式";
+    }
 
     const bt = data.index.by_type || {};
     document.getElementById("kpi-grid").innerHTML = `
       <div class="kpi"><span class="kpi-label">生效资产</span><span class="kpi-val">${data.counts.active_assets}</span><span class="kpi-sub">已归档 ${data.counts.archived_assets} 条</span></div>
-      <div class="kpi"><span class="kpi-label">规则红线 (Rule)</span><span class="kpi-val" style="color:var(--c-rule)">${bt.rule || 0}</span><span class="kpi-sub">按域直出推送</span></div>
-      <div class="kpi"><span class="kpi-label">技能与脚本 (Skill)</span><span class="kpi-val" style="color:var(--c-skill)">${bt.skill || 0}</span><span class="kpi-sub">意图与文件路由</span></div>
+      <div class="kpi"><span class="kpi-label">规则红线 (Rule)</span><span class="kpi-val" style="color:var(--c-rule)">${bt.rule || 0}</span><span class="kpi-sub">按 NS + 域直出</span></div>
+      <div class="kpi"><span class="kpi-label">技能与脚本</span><span class="kpi-val" style="color:var(--c-skill)">${bt.skill || 0} / ${data.counts.total_scripts || 0}</span><span class="kpi-sub">Skill 契约 / 托管脚本</span></div>
       <div class="kpi"><span class="kpi-label">知识与避坑</span><span class="kpi-val" style="color:var(--c-fact)">${(bt.fact || 0) + (bt.decision || 0) + (bt.pitfall || 0)}</span><span class="kpi-sub">Fact / Decision / Pitfall</span></div>
-      <div class="kpi"><span class="kpi-label">异步队列已处理</span><span class="kpi-val">${data.counts.worker_processed}</span><span class="kpi-sub">排队中 ${data.counts.worker_queue} 条</span></div>
+      <div class="kpi"><span class="kpi-label">收件箱待审 / 已处理</span><span class="kpi-val">${data.counts.inbox_pending} / ${data.counts.worker_processed}</span><span class="kpi-sub">${data.config.inbox_auto_ingest ? "自动入库开启" : "人工审核闸门开启"}</span></div>
     `;
     renderSystemView();
   } catch (e) {
@@ -897,18 +1140,25 @@ function setTypeFilter(t) {
 async function loadAssets() {
   try {
     const q = document.getElementById("asset-search").value.trim();
+    const ns = document.getElementById("ns-filter").value;
     const domain = document.getElementById("domain-filter").value;
     const status = document.getElementById("status-filter").value;
-    const params = new URLSearchParams({ status, domain, type: state.typeFilter });
+    const params = new URLSearchParams({ status, namespace: ns, domain, type: state.typeFilter });
     if (q) params.set("q", q);
     const data = await apiFetch("/api/assets?" + params.toString());
     state.assets = data.items;
 
-    const sel = document.getElementById("domain-filter");
-    const curVal = sel.value;
-    sel.innerHTML = `<option value="all">全部域 (Domains)</option>` +
-      data.domains.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join("");
-    sel.value = [...sel.options].some(o => o.value === curVal) ? curVal : "all";
+    const nsSel = document.getElementById("ns-filter");
+    const curNs = nsSel.value;
+    nsSel.innerHTML = `<option value="all">全部 Namespace</option>` +
+      (data.namespaces || []).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+    nsSel.value = [...nsSel.options].some(o => o.value === curNs) ? curNs : "all";
+
+    const domSel = document.getElementById("domain-filter");
+    const curDom = domSel.value;
+    domSel.innerHTML = `<option value="all">全部 Domain</option>` +
+      (data.domains || []).map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join("");
+    domSel.value = [...domSel.options].some(o => o.value === curDom) ? curDom : "all";
 
     const grid = document.getElementById("asset-grid");
     if (!data.items.length) {
@@ -922,7 +1172,10 @@ async function loadAssets() {
       return `
         <div class="asset-card ${it.status === "archived" ? "archived" : ""}" onclick="openAssetById('${esc(it.id)}')">
           <div class="card-top">
-            <span class="badge badge-${esc(it.type)}">${esc(it.type)}</span>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <span class="badge badge-${esc(it.type)}">${esc(it.type)}</span>
+              <span class="badge badge-ns">${esc(it.namespace || "global")}</span>
+            </div>
             <span class="badge badge-muted">${esc(it.domain)}${it.status === "archived" ? " · archived" : ""}</span>
           </div>
           <div class="card-title">${esc(it.title)}</div>
@@ -955,6 +1208,7 @@ function openAssetModal(asset) {
   idBadge.style.display = isNew ? "none" : "inline-block";
   idBadge.textContent = isNew ? "" : "ID: " + asset.id;
 
+  document.getElementById("f-namespace").value = asset?.namespace || defaultWriteNs();
   document.getElementById("f-type").value = asset?.type || "fact";
   document.getElementById("f-domain").value = asset?.domain || "global";
   document.getElementById("f-title").value = asset?.title || "";
@@ -986,6 +1240,7 @@ function closeModal(id) { document.getElementById(id).classList.remove("open"); 
 
 async function saveAsset() {
   const payload = {
+    namespace: document.getElementById("f-namespace").value.trim() || defaultWriteNs(),
     type: document.getElementById("f-type").value,
     domain: document.getElementById("f-domain").value.trim() || "global",
     title: document.getElementById("f-title").value.trim(),
@@ -1030,6 +1285,180 @@ async function deleteCurrentAsset() {
   } catch (e) { toast(e.message, "err"); }
 }
 
+/* Scripts Repository */
+let scriptSearchTimer = null;
+function debouncedLoadScripts() {
+  clearTimeout(scriptSearchTimer);
+  scriptSearchTimer = setTimeout(loadScripts, 180);
+}
+
+async function loadScripts() {
+  try {
+    const q = document.getElementById("script-search").value.trim();
+    const ns = document.getElementById("script-ns-filter").value;
+    const dom = document.getElementById("script-domain-filter").value;
+    const params = new URLSearchParams({ namespace: ns, domain: dom });
+    if (q) params.set("q", q);
+    const data = await apiFetch("/api/scripts?" + params.toString());
+    state.scripts = data.items;
+
+    const nsSel = document.getElementById("script-ns-filter");
+    const curNs = nsSel.value;
+    nsSel.innerHTML = `<option value="all">全部 Namespace</option>` +
+      (data.namespaces || []).map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("");
+    nsSel.value = [...nsSel.options].some(o => o.value === curNs) ? curNs : "all";
+
+    const domSel = document.getElementById("script-domain-filter");
+    const curDom = domSel.value;
+    domSel.innerHTML = `<option value="all">全部 Domain</option>` +
+      (data.domains || []).map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join("");
+    domSel.value = [...domSel.options].some(o => o.value === curDom) ? curDom : "all";
+
+    const tb = document.getElementById("scripts-tbody");
+    if (!data.items.length) {
+      tb.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:42px; color:var(--text-muted);">暂无托管脚本，点击右上角「新建脚本」或「上传本地脚本」添加。</td></tr>`;
+      return;
+    }
+
+    tb.innerHTML = data.items.map(s => `
+      <tr>
+        <td>
+          <div style="font-weight:650; font-family:var(--font-mono); color:var(--text);">${esc(s.name)}</div>
+          <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">${esc(s.summary || "—")}</div>
+          ${s.asset_id ? `<div style="margin-top:4px;"><span class="chip chip-trigger">🔗 关联 Skill: ${esc(s.asset_id)}</span></div>` : ""}
+        </td>
+        <td>
+          <span class="badge badge-ns">${esc(s.namespace)}</span>
+          <div style="font-size:11px; color:var(--text-dim); margin-top:4px;">domain: ${esc(s.domain)}</div>
+        </td>
+        <td><span class="chip">${esc(s.runtime || "generic")}</span></td>
+        <td>
+          <div class="chip" title="${esc(s.content_hash)}">${esc((s.content_hash || "").slice(0, 12))}...</div>
+          <div style="font-size:11px; color:var(--text-dim); margin-top:4px;">${fmtTime(s.updated_at)}</div>
+        </td>
+        <td>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button class="btn btn-outline btn-sm" onclick="openScriptById('${esc(s.id)}')">编辑</button>
+            <button class="btn btn-outline btn-sm" onclick="copyCurlCommand('${esc(s.namespace)}','${esc(s.name)}')">📋 curl</button>
+            <button class="btn btn-primary btn-sm" onclick="downloadScriptFile('${esc(s.id)}','${esc(s.name)}')">⬇️ 下载</button>
+          </div>
+        </td>
+      </tr>
+    `).join("");
+  } catch (e) { toast("加载脚本失败: " + e.message, "err"); }
+}
+
+async function populateSkillSelect(selectedId = "") {
+  const sel = document.getElementById("sf-asset-id");
+  try {
+    const data = await apiFetch("/api/assets?type=skill&status=active");
+    sel.innerHTML = `<option value="">不关联 Skill 资产</option>` +
+      data.items.map(a => `<option value="${esc(a.id)}">[${esc(a.namespace)}] ${esc(a.title)} (${esc(a.id)})</option>`).join("");
+    sel.value = selectedId || "";
+  } catch {
+    sel.innerHTML = `<option value="">不关联 Skill 资产</option>`;
+  }
+}
+
+async function openScriptById(id) {
+  try {
+    const sc = await apiFetch("/api/scripts/" + id);
+    openScriptModal(sc);
+  } catch (e) { toast(e.message, "err"); }
+}
+
+async function openScriptModal(script) {
+  state.editingScript = script;
+  const isNew = !script;
+  document.getElementById("smodal-title").textContent = isNew ? "新建脚本" : `编辑脚本 · ${script.name}`;
+  const shaEl = document.getElementById("smodal-sha-badge");
+  shaEl.style.display = isNew ? "none" : "inline-block";
+  shaEl.textContent = isNew ? "" : `SHA256: ${(script.content_hash || "").slice(0, 14)}...`;
+
+  document.getElementById("sf-namespace").value = script?.namespace || defaultWriteNs();
+  document.getElementById("sf-domain").value = script?.domain || "global";
+  document.getElementById("sf-name").value = script?.name || "";
+  document.getElementById("sf-runtime").value = script?.runtime || "python3";
+  document.getElementById("sf-summary").value = script?.summary || "";
+  document.getElementById("sf-content").value = script?.content || "";
+  document.getElementById("btn-delete-script").style.display = isNew ? "none" : "inline-flex";
+
+  await populateSkillSelect(script?.asset_id || "");
+  document.getElementById("script-modal").classList.add("open");
+}
+
+async function handleScriptFileUpload(evt) {
+  const file = evt.target.files[0];
+  evt.target.value = "";
+  if (!file) return;
+  const content = await file.text();
+  const ext = file.name.split(".").pop().toLowerCase();
+  const rtMap = { py: "python3", sh: "bash", js: "node", mjs: "node", ts: "ts-node" };
+  await openScriptModal(null);
+  document.getElementById("sf-name").value = file.name.replace(/[^A-Za-z0-9._-]/g, "_");
+  document.getElementById("sf-runtime").value = rtMap[ext] || "";
+  document.getElementById("sf-content").value = content;
+  toast("已读取本地脚本，请确认元信息后保存");
+}
+
+async function saveScript() {
+  const payload = {
+    namespace: document.getElementById("sf-namespace").value.trim() || defaultWriteNs(),
+    domain: document.getElementById("sf-domain").value.trim() || "global",
+    name: document.getElementById("sf-name").value.trim(),
+    runtime: document.getElementById("sf-runtime").value.trim(),
+    asset_id: document.getElementById("sf-asset-id").value || null,
+    summary: document.getElementById("sf-summary").value.trim(),
+    content: document.getElementById("sf-content").value,
+  };
+  if (!payload.name) return toast("请填写脚本文件名", "err");
+
+  try {
+    if (state.editingScript) {
+      await apiFetch("/api/scripts/" + state.editingScript.id, { method: "PUT", body: JSON.stringify(payload) });
+      toast("脚本已更新");
+    } else {
+      await apiFetch("/api/scripts", { method: "POST", body: JSON.stringify(payload) });
+      toast("脚本已创建");
+    }
+    closeModal("script-modal");
+    refreshAll();
+  } catch (e) { toast("保存失败: " + e.message, "err"); }
+}
+
+async function deleteCurrentScript() {
+  if (!state.editingScript || !confirm(`确认删除脚本 ${state.editingScript.name}？`)) return;
+  try {
+    await apiFetch("/api/scripts/" + state.editingScript.id, { method: "DELETE" });
+    toast("脚本已删除");
+    closeModal("script-modal");
+    refreshAll();
+  } catch (e) { toast(e.message, "err"); }
+}
+
+function copyCurlCommand(ns, name) {
+  const url = `${location.origin}/scripts/${encodeURIComponent(ns)}/${encodeURIComponent(name)}`;
+  const authEnabled = state.overview?.config?.auth_enabled;
+  const tokVal = state.token || "YOUR_TOKEN";
+  const cmd = authEnabled
+    ? `curl -fsSL -H "Authorization: Bearer ${tokVal}" "${url}" -o "./${name}"`
+    : `curl -fsSL "${url}" -o "./${name}"`;
+  copyText(cmd, "已复制 curl 下载命令");
+}
+
+async function downloadScriptFile(id, name) {
+  try {
+    const res = await fetch(`/api/scripts/${id}/download`, { headers: apiHeaders() });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await res.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    toast(`已下载 ${name}`);
+  } catch (e) { toast("下载失败: " + e.message, "err"); }
+}
+
 /* Inbox */
 function setInboxFilter(st) {
   state.inboxFilter = st;
@@ -1052,14 +1481,19 @@ async function loadInbox() {
     tb.innerHTML = data.items.map(it => `
       <tr>
         <td><span class="badge ${statusMap[it.status] || "badge-muted"}">${esc(it.status)}</span><div style="font-size:11px; color:var(--text-dim); margin-top:4px;">${fmtTime(it.created_at)}</div></td>
-        <td><div style="font-weight:600;">${esc(it.domain)}</div><div style="font-size:11px; color:var(--text-dim);">${esc(it.source)}</div></td>
-        <td style="max-width:420px;"><div style="white-space:pre-wrap; word-break:break-word; font-size:12.5px;">${esc(it.raw_content.slice(0, 260))}${it.raw_content.length > 260 ? "..." : ""}</div></td>
         <td>
-          <div style="font-size:12px; color:var(--text-muted);">${esc(it.process_note || "等待后台线程处理...")}</div>
+          <span class="badge badge-ns">${esc(it.namespace || "global")}</span>
+          <div style="font-weight:600; margin-top:4px;">${esc(it.domain)}</div>
+          <div style="font-size:11px; color:var(--text-dim);">${esc(it.source)}</div>
+        </td>
+        <td style="max-width:400px;"><div style="white-space:pre-wrap; word-break:break-word; font-size:12.5px;">${esc(it.raw_content.slice(0, 260))}${it.raw_content.length > 260 ? "..." : ""}</div></td>
+        <td>
+          <div style="font-size:12px; color:var(--text-muted);">${esc(it.process_note || (data.auto_ingest ? "等待后台线程处理..." : "等待人工审核批准..."))}</div>
           ${it.result_asset_id ? `<button class="btn btn-outline btn-sm" style="margin-top:6px;" onclick="openAssetById('${esc(it.result_asset_id)}')">查看资产 ${esc(it.result_asset_id)}</button>` : ""}
         </td>
         <td>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            ${["pending", "failed", "ignored"].includes(it.status) ? `<button class="btn btn-success btn-sm" onclick="approveInbox('${esc(it.id)}')">✅ 批准入库</button>` : ""}
             <button class="btn btn-outline btn-sm" onclick="reprocessInbox('${esc(it.id)}')">重跑</button>
             ${it.status !== "ignored" ? `<button class="btn btn-danger btn-sm" onclick="ignoreInbox('${esc(it.id)}')">忽略</button>` : ""}
           </div>
@@ -1070,8 +1504,13 @@ async function loadInbox() {
 }
 
 function openInboxQuickModal() {
+  document.getElementById("ib-namespace").value = defaultWriteNs();
   document.getElementById("ib-title").value = "";
   document.getElementById("ib-content").value = "";
+  const auto = state.overview?.config?.inbox_auto_ingest !== false;
+  document.getElementById("ib-mode-hint").textContent = auto
+    ? "自动入库模式：提交后由后台线程异步分类入库"
+    : "人工审核模式：提交后保持 pending，需在收件箱点「批准入库」";
   document.getElementById("inbox-modal").classList.add("open");
 }
 
@@ -1079,9 +1518,10 @@ async function submitQuickInbox() {
   const raw_content = document.getElementById("ib-content").value.trim();
   if (raw_content.length < 10) return toast("内容至少 10 个字符", "err");
   try {
-    await apiFetch("/api/inbox", {
+    const res = await apiFetch("/api/inbox", {
       method: "POST",
       body: JSON.stringify({
+        namespace: document.getElementById("ib-namespace").value.trim() || defaultWriteNs(),
         domain: document.getElementById("ib-domain").value.trim() || "global",
         suggested_type: document.getElementById("ib-type").value || null,
         title_hint: document.getElementById("ib-title").value.trim() || null,
@@ -1090,43 +1530,64 @@ async function submitQuickInbox() {
       }),
     });
     closeModal("inbox-modal");
-    toast("已投递至异步队列，后台线程处理中...");
+    toast(res.auto_ingest === false ? "已存入收件箱，等待人工批准入库" : "已投递至异步队列，后台线程处理中...");
     setTimeout(refreshAll, 500);
   } catch (e) { toast("投稿失败: " + e.message, "err"); }
 }
 
-async function reprocessInbox(id) {
-  await apiFetch(`/api/inbox/${id}/reprocess`, { method: "POST" });
-  toast("已重新入队");
-  setTimeout(refreshAll, 500);
+async function approveInbox(id) {
+  try {
+    await apiFetch(`/api/inbox/${id}/approve`, { method: "POST", body: JSON.stringify({}) });
+    toast("已批准入库，后台正在分类写入...");
+    setTimeout(refreshAll, 500);
+  } catch (e) { toast("批准失败: " + e.message, "err"); }
 }
+
+async function reprocessInbox(id) {
+  try {
+    await apiFetch(`/api/inbox/${id}/reprocess`, { method: "POST" });
+    toast("已重新入队");
+    setTimeout(refreshAll, 500);
+  } catch (e) { toast(e.message, "err"); }
+}
+
 async function ignoreInbox(id) {
-  await apiFetch(`/api/inbox/${id}/ignore`, { method: "POST" });
-  toast("已标记忽略");
-  loadInbox();
+  try {
+    await apiFetch(`/api/inbox/${id}/ignore`, { method: "POST" });
+    toast("已标记忽略");
+    loadInbox();
+  } catch (e) { toast(e.message, "err"); }
 }
 
 /* Snapshots */
 async function loadSnapshots() {
+  const isAdmin = state.overview?.principal?.is_admin !== false;
+  document.getElementById("btn-run-snap").style.display = isAdmin ? "inline-flex" : "none";
+  document.getElementById("snap-diff-panel").style.display = isAdmin ? "block" : "none";
+  if (!isAdmin) {
+    document.getElementById("snap-cards").innerHTML = `<div class="panel" style="grid-column:1/-1;"><p style="color:var(--text-muted);">当前令牌为普通受限令牌：滚动快照与整库回滚仅限管理员使用；你仍可使用右上角「导出 JSON / 导入 JSON（合并模式）」备份和恢复自己有权限的 Namespace。</p></div>`;
+    return;
+  }
   try {
     const s = await apiFetch("/api/snapshots/status");
+    const sc = s.scripts || { main: { count: 0 }, latest: { count: 0 }, prev: { count: 0 } };
     document.getElementById("snap-cards").innerHTML = `
       <div class="snap-card highlight">
-        <span class="badge badge-fact" style="width:fit-content;">主表 · assets</span>
-        <div class="kpi-val">${s.main.count} <span style="font-size:13px; font-weight:500; color:var(--text-muted);">条记录</span></div>
-        <div class="kpi-sub">最近变更：${fmtTime(s.main.max_updated_at)}</div>
+        <span class="badge badge-fact" style="width:fit-content;">主表 · assets + scripts</span>
+        <div class="kpi-val">${s.main.count} <span style="font-size:13px; font-weight:500; color:var(--text-muted);">资产</span> / ${sc.main.count} <span style="font-size:13px; font-weight:500; color:var(--text-muted);">脚本</span></div>
+        <div class="kpi-sub">资产变更：${fmtTime(s.main.max_updated_at)}</div>
         <div style="font-size:12px; color:${s.has_unsaved_changes ? "var(--c-pitfall)" : "var(--c-skill)"};">
           ${s.has_unsaved_changes ? "● 相比 Latest 快照有新改动" : "✓ 与 Latest 快照一致"}
         </div>
       </div>
       <div class="snap-card">
-        <span class="badge badge-skill" style="width:fit-content;">最近快照 · assets_bak_latest</span>
-        <div class="kpi-val">${s.latest.count} <span style="font-size:13px; font-weight:500; color:var(--text-muted);">条记录</span></div>
+        <span class="badge badge-skill" style="width:fit-content;">最近快照 · *_bak_latest</span>
+        <div class="kpi-val">${s.latest.count} <span style="font-size:13px; font-weight:500; color:var(--text-muted);">资产</span> / ${sc.latest.count} <span style="font-size:13px; font-weight:500; color:var(--text-muted);">脚本</span></div>
         <div class="kpi-sub">数据时间：${fmtTime(s.latest.max_updated_at)}</div>
       </div>
       <div class="snap-card">
-        <span class="badge badge-decision" style="width:fit-content;">前次快照 · assets_bak_prev</span>
-        <div class="kpi-val">${s.prev.count} <span style="font-size:13px; font-weight:500; color:var(--text-muted);">条记录</span></div>
+        <span class="badge badge-decision" style="width:fit-content;">前次快照 · *_bak_prev</span>
+        <div class="kpi-val">${s.prev.count} <span style="font-size:13px; font-weight:500; color:var(--text-muted);">资产</span> / ${sc.prev.count} <span style="font-size:13px; font-weight:500; color:var(--text-muted);">脚本</span></div>
         <div class="kpi-sub">数据时间：${fmtTime(s.prev.max_updated_at)}</div>
       </div>
     `;
@@ -1136,13 +1597,14 @@ async function loadSnapshots() {
 async function runSnapshot(force = false) {
   try {
     const res = await apiFetch("/api/snapshots/run", { method: "POST", body: JSON.stringify({ force }) });
-    toast(res.rotated ? `滚动快照完成（Latest: ${res.latest_count}，Prev: ${res.prev_count}）` : res.reason);
+    toast(res.rotated ? `滚动快照完成（资产 ${res.latest_count} / 脚本 ${res.scripts_latest_count}）` : res.reason);
     loadSnapshots();
     loadDiff(state.diffTarget);
   } catch (e) { toast(e.message, "err"); }
 }
 
 async function loadDiff(target) {
+  if (state.overview?.principal?.is_admin === false) return;
   state.diffTarget = target;
   document.getElementById("diff-tab-latest").classList.toggle("active", target === "latest");
   document.getElementById("diff-tab-prev").classList.toggle("active", target === "prev");
@@ -1150,15 +1612,17 @@ async function loadDiff(target) {
   const box = document.getElementById("diff-container");
   try {
     const d = await apiFetch("/api/snapshots/diff?target=" + target);
-    const total = d.summary.added + d.summary.modified + d.summary.removed;
+    const sd = d.scripts_diff || { summary: { added: 0, modified: 0, removed: 0 } };
+    const total = d.summary.added + d.summary.modified + d.summary.removed + sd.summary.added + sd.summary.modified + sd.summary.removed;
     if (!total) {
-      box.innerHTML = `<div class="empty"><h3>完全一致</h3><p>当前主表与 <code>${target}</code> 备份表没有任何差异。</p></div>`;
+      box.innerHTML = `<div class="empty"><h3>完全一致</h3><p>当前主表（资产与脚本）与 <code>${target}</code> 备份表没有任何差异。</p></div>`;
       return;
     }
-    let html = `<div style="display:flex; gap:10px; margin-bottom:14px;">
-      <span class="badge badge-skill">新增 ${d.summary.added}</span>
-      <span class="badge badge-pitfall">修改 ${d.summary.modified}</span>
-      <span class="badge badge-rule">已删 ${d.summary.removed}</span>
+    let html = `<div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
+      <span class="badge badge-skill">资产新增 ${d.summary.added}</span>
+      <span class="badge badge-pitfall">资产修改 ${d.summary.modified}</span>
+      <span class="badge badge-rule">资产已删 ${d.summary.removed}</span>
+      <span class="badge badge-ns">脚本差异 +${sd.summary.added} / ~${sd.summary.modified} / -${sd.summary.removed}</span>
     </div>`;
 
     for (const m of d.modified) {
@@ -1176,14 +1640,14 @@ async function loadDiff(target) {
     for (const r of d.removed) {
       html += `<div class="diff-item">
         <div style="display:flex; justify-content:space-between; align-items:center;">
-          <div><span class="badge badge-rule">主表已删</span> <strong>${esc(r.backup.title)}</strong> <span class="chip">${esc(r.backup.domain)}</span></div>
+          <div><span class="badge badge-rule">主表已删</span> <strong>${esc(r.backup.title)}</strong> <span class="chip">${esc(r.backup.namespace)}/${esc(r.backup.domain)}</span></div>
           <button class="btn btn-primary btn-sm" onclick="restoreSingle('${esc(r.id)}')">↩️ 找回此条</button>
         </div>
       </div>`;
     }
     for (const a of d.added) {
       html += `<div class="diff-item">
-        <div><span class="badge badge-skill">主表新增</span> <strong>${esc(a.current.title)}</strong> <span class="chip">${esc(a.current.domain)}</span></div>
+        <div><span class="badge badge-skill">主表新增</span> <strong>${esc(a.current.title)}</strong> <span class="chip">${esc(a.current.namespace)}/${esc(a.current.domain)}</span></div>
       </div>`;
     }
     box.innerHTML = html;
@@ -1203,12 +1667,12 @@ async function restoreSingle(assetId) {
 }
 
 async function restoreFullTable() {
-  if (!confirm(`危险操作：确认将整个 assets 主表回滚到 ${state.diffTarget} 快照？`)) return;
+  if (!confirm(`危险操作：确认将整个 assets 与 scripts 主表回滚到 ${state.diffTarget} 快照？`)) return;
   const res = await apiFetch("/api/snapshots/restore", {
     method: "POST",
     body: JSON.stringify({ target: state.diffTarget }),
   });
-  toast(`整表回滚完成，共恢复 ${res.restored_count} 条资产`);
+  toast(`整库回滚完成：恢复 ${res.restored_count} 条资产、${res.scripts_restored_count} 个脚本`);
   refreshAll();
   loadSnapshots();
   loadDiff(state.diffTarget);
@@ -1220,9 +1684,9 @@ async function exportJson() {
     const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `mcp-context-hub-export-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `mcp-context-hub-v2-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
-    toast(`已导出 ${bundle.count} 条资产`);
+    toast(`已导出 ${bundle.count} 条资产 + ${bundle.scripts_count || 0} 个脚本`);
   } catch (e) { toast(e.message, "err"); }
 }
 
@@ -1237,13 +1701,13 @@ async function executeImportJson() {
   const mode = document.getElementById("import-mode").value;
   const file = fileInput.files[0];
   if (!file) return toast("请先选择一个 JSON 文件", "err");
-  if (mode === "replace" && !confirm("警告：覆盖模式将清空当前主表中的所有资产再导入，确认继续？")) return;
+  if (mode === "replace" && !confirm("警告：覆盖模式将清空当前主表与脚本表再整库导入，确认继续？")) return;
 
   try {
     const bundle = JSON.parse(await file.text());
     const res = await apiFetch("/api/import", { method: "POST", body: JSON.stringify({ mode, bundle }) });
     closeModal("import-modal");
-    toast(`导入完成 (${res.mode})：新增 ${res.imported} 条，更新 ${res.updated} 条`);
+    toast(`导入完成 (${res.mode})：资产 +${res.imported}/~${res.updated}，脚本 +${res.scripts_imported || 0}/~${res.scripts_updated || 0}`);
     refreshAll();
   } catch (e) { toast("导入失败: " + e.message, "err"); }
 }
@@ -1266,11 +1730,13 @@ function fillMcpPreset() {
   document.getElementById("mcp-tool-desc").textContent = spec ? spec.description : "";
   const preset = { ...(MCP_PRESETS[name] || {}) };
   if (name === "ctx_read" && state.assets.length) preset.id = state.assets[0].id;
+  if (name === "ctx_submit") preset.namespace = defaultWriteNs();
   document.getElementById("mcp-args").value = JSON.stringify(preset, null, 2);
 }
 
 async function runMcpTest() {
   const tool = document.getElementById("mcp-tool-select").value;
+  const ns = document.getElementById("mcp-scoped-ns").value.trim() || null;
   let args;
   try { args = JSON.parse(document.getElementById("mcp-args").value || "{}"); }
   catch { return toast("Arguments 不是合法 JSON", "err"); }
@@ -1278,7 +1744,10 @@ async function runMcpTest() {
   const badge = document.getElementById("mcp-status-badge");
   badge.textContent = "调用中...";
   try {
-    const res = await apiFetch("/api/mcp/test", { method: "POST", body: JSON.stringify({ tool, arguments: args }) });
+    const res = await apiFetch("/api/mcp/test", {
+      method: "POST",
+      body: JSON.stringify({ tool, arguments: args, namespace: ns }),
+    });
     badge.className = "badge " + (res.isError ? "badge-rule" : "badge-skill");
     badge.textContent = res.isError ? "isError: true" : "200 OK";
     document.getElementById("mcp-output").textContent = JSON.stringify(res.result, null, 2);
@@ -1291,11 +1760,10 @@ async function runMcpTest() {
 }
 
 function copyMcpResult() {
-  navigator.clipboard.writeText(document.getElementById("mcp-output").textContent);
-  toast("已复制响应 JSON");
+  copyText(document.getElementById("mcp-output").textContent, "已复制响应 JSON");
 }
 
-/* System View */
+/* System & Tokens */
 function renderSystemView() {
   document.getElementById("token-input").value = state.token;
   const mcpUrl = `${location.origin}/mcp`;
@@ -1306,24 +1774,123 @@ function renderSystemView() {
     return;
   }
   const c = state.overview.config;
+  const p = state.overview.principal;
   const idx = state.overview.index;
+  document.getElementById("btn-trigger-scan").style.display = p.is_admin ? "inline-flex" : "none";
+  document.getElementById("tokens-panel").style.display = p.is_admin ? "block" : "none";
+
   document.getElementById("sys-config-grid").innerHTML = `
+    <div class="kpi"><span class="kpi-label">当前身份</span><span class="kpi-val" style="font-size:18px;">${esc(p.label)}</span><span class="kpi-sub">${p.is_admin ? "超级管理员 (*)" : `读:${p.allowed_read_ns.join(",")} · 写:${p.allowed_write_ns.join(",") || "无"}`}</span></div>
     <div class="kpi"><span class="kpi-label">数据库驱动</span><span class="kpi-val" style="font-size:18px;">${esc(c.db_dialect.toUpperCase())}</span><span class="kpi-sub">支持 SQLite / MySQL / PG</span></div>
-    <div class="kpi"><span class="kpi-label">入库分类引擎</span><span class="kpi-val" style="font-size:18px;">${c.ai_enabled ? esc(c.ai_model) : "纯规则引擎"}</span><span class="kpi-sub">${c.ai_enabled ? "AI 四态裁决已启用" : "零 Token 确定性分类"}</span></div>
+    <div class="kpi"><span class="kpi-label">收件箱入库模式</span><span class="kpi-val" style="font-size:18px;">${c.inbox_auto_ingest ? "自动入库" : "人工审核"}</span><span class="kpi-sub">${c.ai_enabled ? "AI: " + esc(c.ai_model) : "纯规则分类引擎"}</span></div>
     <div class="kpi"><span class="kpi-label">检索引擎</span><span class="kpi-val" style="font-size:18px;">BM25 内存索引</span><span class="kpi-sub">分词器：${esc(idx.tokenizer)}</span></div>
-    <div class="kpi"><span class="kpi-label">每日滚动快照</span><span class="kpi-val" style="font-size:18px;">${c.snapshot_enabled ? String(c.snapshot_hour).padStart(2, "0") + ":00" : "已关闭"}</span><span class="kpi-sub">仅在有改动时滚动双表</span></div>
-    <div class="kpi"><span class="kpi-label">定时会话扫描器</span><span class="kpi-val" style="font-size:18px;">${c.session_scanner_enabled ? "每 " + c.session_scan_interval_minutes + " 分钟" : "默认关闭"}</span><span class="kpi-sub">通过 .env 按需开启</span></div>
+    <div class="kpi"><span class="kpi-label">每日滚动快照</span><span class="kpi-val" style="font-size:18px;">${c.snapshot_enabled ? String(c.snapshot_hour).padStart(2, "0") + ":00" : "已关闭"}</span><span class="kpi-sub">覆盖 assets + scripts</span></div>
   `;
+
   const snippet = {
     mcpServers: {
       "mcp-context-hub": {
         type: "http",
         url: mcpUrl,
-        ...(c.auth_enabled ? { headers: { Authorization: "Bearer YOUR_API_TOKEN" } } : {}),
+        ...(c.auth_enabled ? { headers: { Authorization: "Bearer YOUR_TOKEN" } } : {}),
       },
     },
   };
   document.getElementById("mcp-client-snippet").textContent = JSON.stringify(snippet, null, 2);
+}
+
+async function loadTokens() {
+  if (state.overview && !state.overview.principal.is_admin) return;
+  try {
+    const data = await apiFetch("/api/tokens");
+    const tb = document.getElementById("tokens-tbody");
+    if (!data.items.length) {
+      tb.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:28px; color:var(--text-muted);">尚未创建数据库访问令牌（当前使用 ${state.overview?.config?.env_admin_token_set ? ".env API_TOKEN" : "本地免鉴权模式"}）</td></tr>`;
+      return;
+    }
+    tb.innerHTML = data.items.map(t => `
+      <tr>
+        <td><div style="font-weight:650;">${esc(t.label)}</div><div style="font-size:11px; color:var(--text-dim);">ID: ${esc(t.id)} · ${fmtTime(t.created_at)}</div></td>
+        <td><div class="chip-row">${(t.allowed_read_ns || []).map(n => `<span class="badge badge-ns">${esc(n)}</span>`).join("") || "<span class='chip'>无</span>"}</div></td>
+        <td><div class="chip-row">${(t.allowed_write_ns || []).map(n => `<span class="chip chip-trigger">${esc(n)}</span>`).join("") || "<span class='chip'>只读</span>"}</div></td>
+        <td>
+          <span class="badge ${t.is_admin ? "badge-decision" : "badge-muted"}">${t.is_admin ? "Admin" : "Scoped"}</span>
+          <span class="badge ${t.enabled ? "badge-skill" : "badge-rule"}" style="margin-left:4px;">${t.enabled ? "启用" : "停用"}</span>
+        </td>
+        <td>
+          <div style="display:flex; gap:6px;">
+            <button class="btn btn-outline btn-sm" onclick="toggleTokenEnabled('${esc(t.id)}', ${!t.enabled})">${t.enabled ? "停用" : "启用"}</button>
+            <button class="btn btn-danger btn-sm" onclick="deleteToken('${esc(t.id)}', '${esc(t.label)}')">删除</button>
+          </div>
+        </td>
+      </tr>
+    `).join("");
+  } catch {}
+}
+
+function openTokenModal() {
+  document.getElementById("token-form-section").style.display = "block";
+  document.getElementById("token-result-section").style.display = "none";
+  document.getElementById("btn-create-token-submit").style.display = "inline-flex";
+  document.getElementById("tk-label").value = "";
+  document.getElementById("tk-read-ns").value = "global";
+  document.getElementById("tk-write-ns").value = "";
+  document.getElementById("tk-is-admin").checked = false;
+  document.getElementById("token-modal").classList.add("open");
+}
+
+async function submitCreateToken() {
+  const label = document.getElementById("tk-label").value.trim();
+  if (!label) return toast("请填写令牌标识", "err");
+  const is_admin = document.getElementById("tk-is-admin").checked;
+  const read_ns = document.getElementById("tk-read-ns").value.split(",").map(s => s.trim()).filter(Boolean);
+  const write_ns = document.getElementById("tk-write-ns").value.split(",").map(s => s.trim()).filter(Boolean);
+
+  try {
+    const res = await apiFetch("/api/tokens", {
+      method: "POST",
+      body: JSON.stringify({ label, allowed_read_ns: read_ns, allowed_write_ns: write_ns, is_admin, enabled: true }),
+    });
+    document.getElementById("token-form-section").style.display = "none";
+    document.getElementById("token-result-section").style.display = "block";
+    document.getElementById("btn-create-token-submit").style.display = "none";
+    document.getElementById("tk-created-plain").value = res.token;
+
+    const preferredNs = (!is_admin && write_ns.length === 1) ? write_ns[0] : ((!is_admin && read_ns.length === 1 && read_ns[0] !== "*") ? read_ns[0] : null);
+    const mcpUrl = preferredNs ? `${location.origin}/mcp?ns=${encodeURIComponent(preferredNs)}` : `${location.origin}/mcp`;
+    const snippet = {
+      mcpServers: {
+        "mcp-context-hub": {
+          type: "http",
+          url: mcpUrl,
+          headers: { Authorization: `Bearer ${res.token}` },
+        },
+      },
+    };
+    document.getElementById("tk-created-mcp").textContent = JSON.stringify(snippet, null, 2);
+    toast("令牌已创建，请立即保存明文");
+    loadTokens();
+    loadOverview();
+  } catch (e) { toast("创建失败: " + e.message, "err"); }
+}
+
+async function toggleTokenEnabled(id, enabled) {
+  try {
+    await apiFetch(`/api/tokens/${id}`, { method: "PUT", body: JSON.stringify({ enabled }) });
+    toast(enabled ? "令牌已启用" : "令牌已停用");
+    loadTokens();
+    loadOverview();
+  } catch (e) { toast(e.message, "err"); }
+}
+
+async function deleteToken(id, label) {
+  if (!confirm(`确认永久删除令牌「${label}」？使用该令牌的客户端将立即失去访问权限。`)) return;
+  try {
+    await apiFetch(`/api/tokens/${id}`, { method: "DELETE" });
+    toast("令牌已删除");
+    loadTokens();
+    loadOverview();
+  } catch (e) { toast(e.message, "err"); }
 }
 
 function saveToken() {
@@ -1334,14 +1901,13 @@ function saveToken() {
 }
 
 function copyClientSnippet() {
-  navigator.clipboard.writeText(document.getElementById("mcp-client-snippet").textContent);
-  toast("已复制 MCP 客户端配置");
+  copyText(document.getElementById("mcp-client-snippet").textContent, "已复制 MCP 客户端配置");
 }
 
 async function triggerScanner() {
   try {
     const res = await apiFetch("/api/scanner/trigger", { method: "POST" });
-    toast(res.scanned ? `扫描完成，新入队 ${res.enqueued} 条素材` : res.message);
+    toast(res.scanned ? `扫描完成，记录 ${res.enqueued} 条素材` : res.message);
     if (res.enqueued) setTimeout(refreshAll, 500);
   } catch (e) { toast(e.message, "err"); }
 }
@@ -1349,8 +1915,10 @@ async function triggerScanner() {
 function refreshAll() {
   loadOverview();
   if (state.view === "assets") loadAssets();
+  if (state.view === "scripts") loadScripts();
   if (state.view === "inbox") loadInbox();
   if (state.view === "snapshots") { loadSnapshots(); loadDiff(state.diffTarget); }
+  if (state.view === "system") loadTokens();
 }
 
 initTheme();

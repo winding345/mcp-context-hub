@@ -4,7 +4,16 @@ import json
 from typing import Any, Dict, List, Optional, Union
 
 from app import __version__
-from app.database import Asset, DatabaseManager, InboxItem, VALID_ASSET_TYPES, new_id, utcnow
+from app.auth import AuthPrincipal, OPEN_PRINCIPAL
+from app.config import Settings
+from app.database import (
+    Asset,
+    DatabaseManager,
+    InboxItem,
+    VALID_ASSET_TYPES,
+    new_id,
+    utcnow,
+)
 from app.search import InMemorySearchIndex
 from app.worker import BackgroundWorker, compute_content_hash, contains_secret
 
@@ -14,7 +23,7 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
     {
         "name": "ctx_get_rules",
         "description": (
-            "Fetch all active hard rules and constraints for a domain (plus global rules). "
+            "Fetch all active hard rules and constraints for a domain (plus global rules) within authorized namespaces. "
             "Call this when entering a project/domain to avoid violating team or personal red lines."
         ),
         "inputSchema": {
@@ -24,14 +33,18 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
                     "type": "string",
                     "description": "Project or domain name (default: 'global').",
                     "default": "global",
-                }
+                },
+                "namespace": {
+                    "type": "string",
+                    "description": "Optional namespace filter (must be allowed by the active token).",
+                },
             },
         },
     },
     {
         "name": "ctx_match_skills",
         "description": (
-            "Find relevant reusable Skills (SOP workflows and local script usage contracts) "
+            "Find relevant reusable Skills (SOP workflows and local/remote script contracts) "
             "by user intent query and/or current file paths. Call this BEFORE writing boilerplate scripts."
         ),
         "inputSchema": {
@@ -50,6 +63,10 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
                 "domain": {
                     "type": "string",
                     "description": "Optional domain filter (always includes 'global').",
+                },
+                "namespace": {
+                    "type": "string",
+                    "description": "Optional namespace filter (must be allowed by the active token).",
                 },
                 "limit": {
                     "type": "integer",
@@ -76,6 +93,10 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
                     "type": "string",
                     "description": "Optional domain filter (always includes 'global').",
                 },
+                "namespace": {
+                    "type": "string",
+                    "description": "Optional namespace filter (must be allowed by the active token).",
+                },
                 "type": {
                     "type": "string",
                     "enum": list(VALID_ASSET_TYPES),
@@ -94,7 +115,7 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
         "name": "ctx_read",
         "description": (
             "Read the full Markdown content and metadata of a specific active asset by its ID. "
-            "Archived assets are hidden by default unless include_archived=true."
+            "Archived or unauthorized assets are hidden by default. Linked scripts are returned as lightweight download metadata only."
         ),
         "inputSchema": {
             "type": "object",
@@ -115,8 +136,8 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
     {
         "name": "ctx_submit",
         "description": (
-            "Submit a reusable conclusion, pitfall, architectural decision, rule, or local script contract "
-            "to the async ingestion queue. Returns immediately; a background worker classifies and stores it."
+            "Submit a reusable conclusion, pitfall, architectural decision, rule, or script contract "
+            "to the inbox. Depending on INBOX_AUTO_INGEST, it is either queued automatically or awaits manual approval."
         ),
         "inputSchema": {
             "type": "object",
@@ -124,6 +145,10 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
                 "raw_content": {
                     "type": "string",
                     "description": "Clear Markdown or plain text describing the asset (at least 10 chars, no secrets).",
+                },
+                "namespace": {
+                    "type": "string",
+                    "description": "Target namespace (must be writable by the active token).",
                 },
                 "domain": {
                     "type": "string",
@@ -146,7 +171,7 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
                 },
                 "force": {
                     "type": "boolean",
-                    "description": "Set true to bypass content-hash deduplication and force queueing.",
+                    "description": "Set true to bypass content-hash deduplication and force submission.",
                     "default": False,
                 },
             },
@@ -157,20 +182,26 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
 
 
 class MCPHandler:
-    """Lightweight JSON-RPC 2.0 MCP server handler (Streamable HTTP compatible, incl. batches)."""
+    """Lightweight JSON-RPC 2.0 MCP server handler (Streamable HTTP compatible, namespace ACL enforced)."""
 
     def __init__(
         self,
+        settings: Settings,
         db_manager: DatabaseManager,
         search_index: InMemorySearchIndex,
         worker: BackgroundWorker,
     ) -> None:
+        self.settings = settings
         self.db_manager = db_manager
         self.search_index = search_index
         self.worker = worker
 
-    def handle_payload(self, payload: Any) -> Union[Dict[str, Any], List[Dict[str, Any]], None]:
-        """Handle a single JSON-RPC request object or a JSON-RPC batch array."""
+    def handle_payload(
+        self,
+        payload: Any,
+        principal: AuthPrincipal = OPEN_PRINCIPAL,
+        scoped_ns: Optional[str] = None,
+    ) -> Union[Dict[str, Any], List[Dict[str, Any]], None]:
         if isinstance(payload, list):
             if not payload:
                 return self._err(None, -32600, "Invalid Request: empty batch")
@@ -179,17 +210,22 @@ class MCPHandler:
                 if not isinstance(item, dict):
                     responses.append(self._err(None, -32600, "Invalid Request: batch item must be an object"))
                     continue
-                res = self.handle_jsonrpc(item)
+                res = self.handle_jsonrpc(item, principal=principal, scoped_ns=scoped_ns)
                 if res is not None:
                     responses.append(res)
             return responses if responses else None
 
         if isinstance(payload, dict):
-            return self.handle_jsonrpc(payload)
+            return self.handle_jsonrpc(payload, principal=principal, scoped_ns=scoped_ns)
 
         return self._err(None, -32600, "Invalid Request: expected JSON object or batch array")
 
-    def handle_jsonrpc(self, payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    def handle_jsonrpc(
+        self,
+        payload: Dict[str, Any],
+        principal: AuthPrincipal = OPEN_PRINCIPAL,
+        scoped_ns: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
         if not isinstance(payload, dict):
             return self._err(None, -32600, "Invalid Request")
 
@@ -200,7 +236,6 @@ class MCPHandler:
         if not isinstance(method, str) or not method:
             return self._err(req_id, -32600, "Invalid Request: missing 'method'")
 
-        # JSON-RPC notifications (no 'id' or notifications/*) expect no response body
         if method.startswith("notifications/") or ("id" not in payload):
             return None
 
@@ -227,7 +262,9 @@ class MCPHandler:
             arguments = params.get("arguments") or {}
             if not isinstance(arguments, dict):
                 return self._err(req_id, -32602, "Invalid params: 'arguments' must be an object")
-            result, is_error = self.call_tool(str(tool_name or ""), arguments)
+            result, is_error = self.call_tool(
+                str(tool_name or ""), arguments, principal=principal, scoped_ns=scoped_ns
+            )
             text_out = json.dumps(result, ensure_ascii=False, indent=2)
             return self._ok(
                 req_id,
@@ -239,11 +276,26 @@ class MCPHandler:
 
         return self._err(req_id, -32601, f"Method not found: {method}")
 
-    def call_tool(self, name: str, args: Dict[str, Any]) -> tuple[Dict[str, Any], bool]:
+    def _resolve_effective_read_ns(
+        self, principal: AuthPrincipal, explicit_ns: Optional[str], scoped_ns: Optional[str]
+    ) -> Optional[List[str]]:
+        target = (explicit_ns or "").strip() or (scoped_ns or "").strip() or None
+        return principal.effective_read_ns(target)
+
+    def call_tool(
+        self,
+        name: str,
+        args: Dict[str, Any],
+        principal: AuthPrincipal = OPEN_PRINCIPAL,
+        scoped_ns: Optional[str] = None,
+    ) -> tuple[Dict[str, Any], bool]:
         try:
             if name == "ctx_get_rules":
                 domain = str(args.get("domain") or "global").strip()
-                rules = self.search_index.get_rules(domain)
+                eff_read_ns = self._resolve_effective_read_ns(
+                    principal, args.get("namespace"), scoped_ns
+                )
+                rules = self.search_index.get_rules(domain, allowed_ns=eff_read_ns)
                 return {
                     "domain": domain,
                     "count": len(rules),
@@ -258,13 +310,27 @@ class MCPHandler:
                     return {"error": "Parameter 'file_paths' must be an array of strings."}, True
                 domain = args.get("domain")
                 limit = int(args.get("limit") or 5)
-                matches = self.search_index.match_skills(
-                    query=query, file_paths=file_paths, domain=domain, limit=limit
+                eff_read_ns = self._resolve_effective_read_ns(
+                    principal, args.get("namespace"), scoped_ns
                 )
+                matches = self.search_index.match_skills(
+                    query=query,
+                    file_paths=file_paths,
+                    domain=domain,
+                    limit=limit,
+                    allowed_ns=eff_read_ns,
+                )
+                if matches:
+                    linked_map = self.db_manager.get_linked_scripts_meta(
+                        [m["id"] for m in matches], allowed_read_ns=eff_read_ns
+                    )
+                    for m in matches:
+                        if m["id"] in linked_map:
+                            m["scripts"] = linked_map[m["id"]]
                 return {
                     "count": len(matches),
                     "skills": matches,
-                    "hint": "Call ctx_read(id) to view exact steps or local script arguments before executing.",
+                    "hint": "Call ctx_read(id) to view exact steps or script download links before executing.",
                 }, False
 
             if name == "ctx_search":
@@ -280,14 +346,21 @@ class MCPHandler:
                     }, True
                 domain = args.get("domain")
                 limit = int(args.get("limit") or 8)
+                eff_read_ns = self._resolve_effective_read_ns(
+                    principal, args.get("namespace"), scoped_ns
+                )
                 cards = self.search_index.search(
-                    query=query, domain=domain, asset_type=asset_type, limit=limit
+                    query=query,
+                    domain=domain,
+                    asset_type=asset_type,
+                    limit=limit,
+                    allowed_ns=eff_read_ns,
                 )
                 return {
                     "query": query,
                     "count": len(cards),
                     "results": cards,
-                    "available_domains": self.search_index.list_domains(),
+                    "available_domains": self.search_index.list_domains(allowed_ns=eff_read_ns),
                     "hint": "Use ctx_read(id) to inspect the full content of relevant cards.",
                 }, False
 
@@ -295,10 +368,19 @@ class MCPHandler:
                 asset_id = str(args.get("id") or "").strip()
                 include_archived = bool(args.get("include_archived", False))
                 if not asset_id:
-                    return {"error": "Parameter 'id' is required. Get valid IDs from ctx_search or ctx_match_skills."}, True
+                    return {
+                        "error": "Parameter 'id' is required. Get valid IDs from ctx_search or ctx_match_skills."
+                    }, True
+                eff_read_ns = self._resolve_effective_read_ns(principal, None, scoped_ns)
                 with self.db_manager.session() as db:
                     asset = db.get(Asset, asset_id)
+
                 if not asset:
+                    return {
+                        "error": f"Asset '{asset_id}' not found. Run ctx_search first to obtain a valid active asset ID."
+                    }, True
+                asset_ns = asset.namespace or "global"
+                if eff_read_ns is not None and asset_ns not in eff_read_ns:
                     return {
                         "error": f"Asset '{asset_id}' not found. Run ctx_search first to obtain a valid active asset ID."
                     }, True
@@ -309,7 +391,14 @@ class MCPHandler:
                             "Run ctx_search to find the current active version, or pass include_archived=true to inspect it."
                         )
                     }, True
-                return asset.to_dict(include_content=True), False
+
+                payload = asset.to_dict(include_content=True)
+                linked_map = self.db_manager.get_linked_scripts_meta(
+                    [asset.id], allowed_read_ns=eff_read_ns
+                )
+                if asset.id in linked_map:
+                    payload["scripts"] = linked_map[asset.id]
+                return payload, False
 
             if name == "ctx_submit":
                 raw_content = str(args.get("raw_content") or "").strip()
@@ -322,6 +411,9 @@ class MCPHandler:
                         "error": "Submission rejected: content appears to contain a secret/API key or credential. Redact sensitive values and retry."
                     }, True
 
+                target_ns = principal.resolve_write_ns(
+                    explicit_ns=args.get("namespace"), scoped_ns=scoped_ns
+                )
                 domain = str(args.get("domain") or "global").strip()[:64] or "global"
                 suggested_type = args.get("suggested_type")
                 if suggested_type and suggested_type not in VALID_ASSET_TYPES:
@@ -332,7 +424,7 @@ class MCPHandler:
                 title_hint = str(args.get("title_hint") or "").strip()[:255] or None
                 source = str(args.get("source") or "mcp").strip()[:64] or "mcp"
                 force = bool(args.get("force", False))
-                chash = compute_content_hash(domain, raw_content)
+                chash = compute_content_hash(domain, raw_content, namespace=target_ns)
 
                 with self.db_manager.session() as db:
                     if not force:
@@ -342,6 +434,7 @@ class MCPHandler:
                                 "accepted": True,
                                 "deduplicated": True,
                                 "inbox_id": existing.id,
+                                "namespace": existing.namespace,
                                 "status": existing.status,
                                 "result_asset_id": existing.result_asset_id,
                                 "message": "Identical active submission already exists. Pass force=true to queue again.",
@@ -349,6 +442,7 @@ class MCPHandler:
 
                     inbox = InboxItem(
                         id=new_id(),
+                        namespace=target_ns,
                         domain=domain,
                         suggested_type=suggested_type,
                         title_hint=title_hint,
@@ -362,16 +456,30 @@ class MCPHandler:
                     db.commit()
                     inbox_id = inbox.id
 
-                self.worker.enqueue(inbox_id)
+                if self.settings.inbox_auto_ingest:
+                    self.worker.enqueue(inbox_id)
+                    return {
+                        "accepted": True,
+                        "inbox_id": inbox_id,
+                        "namespace": target_ns,
+                        "status": "queued",
+                        "message": "Queued for async background classification and storage.",
+                    }, False
+
                 return {
                     "accepted": True,
                     "inbox_id": inbox_id,
-                    "status": "queued",
-                    "message": "Queued for async background classification and storage.",
+                    "namespace": target_ns,
+                    "status": "pending",
+                    "message": "Saved to inbox awaiting manual approval (INBOX_AUTO_INGEST=false).",
                 }, False
 
             return {"error": f"Unknown tool '{name}'. Available tools: {[t['name'] for t in TOOLS_SPEC]}"}, True
 
+        except PermissionError as exc:
+            return {"error": f"Forbidden: {exc}"}, True
+        except ValueError as exc:
+            return {"error": str(exc)}, True
         except Exception as exc:
             return {"error": f"Tool execution error: {exc}"}, True
 

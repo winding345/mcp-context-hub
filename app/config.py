@@ -43,6 +43,11 @@ class Settings:
     )
     api_token: str = field(default_factory=lambda: os.getenv("API_TOKEN", "").strip())
 
+    # Inbox auto-ingest vs manual approval gate
+    inbox_auto_ingest: bool = field(
+        default_factory=lambda: _as_bool(os.getenv("INBOX_AUTO_INGEST"), True)
+    )
+
     # Optional AI classifier (OpenAI-compatible)
     ai_enabled: bool = field(default_factory=lambda: _as_bool(os.getenv("AI_ENABLED"), False))
     ai_base_url: str = field(
@@ -70,6 +75,9 @@ class Settings:
     session_scan_interval_minutes: int = field(
         default_factory=lambda: max(1, _as_int(os.getenv("SESSION_SCAN_INTERVAL_MINUTES"), 30))
     )
+    session_scan_namespace: str = field(
+        default_factory=lambda: os.getenv("SESSION_SCAN_NAMESPACE", "global").strip() or "global"
+    )
     session_scan_domain: str = field(
         default_factory=lambda: os.getenv("SESSION_SCAN_DOMAIN", "global").strip() or "global"
     )
@@ -87,12 +95,14 @@ class Settings:
         prefix = self.database_url.split(":", 1)[0]
         return prefix.split("+", 1)[0]
 
-    def public_summary(self) -> dict:
+    def public_summary(self, db_has_tokens: bool = False) -> dict:
         return {
             "host": self.host,
             "port": self.port,
             "db_dialect": self.db_dialect,
-            "auth_enabled": bool(self.api_token),
+            "auth_enabled": bool(self.api_token) or db_has_tokens,
+            "env_admin_token_set": bool(self.api_token),
+            "inbox_auto_ingest": self.inbox_auto_ingest,
             "ai_enabled": self.ai_enabled and bool(self.ai_api_key),
             "ai_model": self.ai_model if self.ai_enabled else None,
             "snapshot_enabled": self.snapshot_enabled,
@@ -100,6 +110,8 @@ class Settings:
             "session_scanner_enabled": self.session_scanner_enabled,
             "session_scan_dirs": self.session_scan_dirs,
             "session_scan_interval_minutes": self.session_scan_interval_minutes,
+            "session_scan_namespace": self.session_scan_namespace,
+            "session_scan_domain": self.session_scan_domain,
         }
 
 
