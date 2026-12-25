@@ -18,7 +18,9 @@ def make_test_app(tmp_path: Path, **overrides):
     db_file = tmp_path / "test_ctx_hub.db"
     params = {
         "database_url": f"sqlite:///{db_file}",
+        "api_token": "",
         "ai_enabled": False,
+        "ai_api_key": "",
         "snapshot_enabled": False,
         "session_scanner_enabled": False,
         "inbox_auto_ingest": True,
@@ -266,7 +268,16 @@ def test_auth_middleware_cors_preflight_and_recovery(tmp_path: Path):
         assert ok.status_code == 200
 
     db_file = tmp_path / "recovery.db"
-    app1 = create_app(Settings(database_url=f"sqlite:///{db_file}", snapshot_enabled=False))
+    app1 = create_app(
+        Settings(
+            database_url=f"sqlite:///{db_file}",
+            api_token="",
+            ai_enabled=False,
+            ai_api_key="",
+            snapshot_enabled=False,
+            inbox_auto_ingest=True,
+        )
+    )
     app1.state.db_manager.init_db()
     with app1.state.db_manager.session() as db:
         db.add(
@@ -283,7 +294,16 @@ def test_auth_middleware_cors_preflight_and_recovery(tmp_path: Path):
         )
         db.commit()
 
-    app2 = create_app(Settings(database_url=f"sqlite:///{db_file}", snapshot_enabled=False))
+    app2 = create_app(
+        Settings(
+            database_url=f"sqlite:///{db_file}",
+            api_token="",
+            ai_enabled=False,
+            ai_api_key="",
+            snapshot_enabled=False,
+            inbox_auto_ingest=True,
+        )
+    )
     with TestClient(app2) as client:
         deadline = time.time() + 5.0
         recovered = False
@@ -970,3 +990,112 @@ def test_v120_qa_hardening_regressions(tmp_path: Path):
             json={"namespace": "crew-a", "name": "x.py", "asset_id": priv["id"], "content": "print(1)"},
         )
         assert bad_link.status_code == 404
+
+
+def test_ai_same_namespace_cross_domain_merge_and_domain_refine(tmp_path: Path, monkeypatch):
+    import app.worker as worker_mod
+
+    app = make_test_app(tmp_path, ai_enabled=True, ai_api_key="dummy-key-for-mock")
+    seen_similar = []
+
+    with TestClient(app) as client:
+        existing = client.post(
+            "/api/assets",
+            json={
+                "namespace": "global",
+                "type": "skill",
+                "domain": "storage",
+                "title": "Skill: object-store-ops",
+                "summary": "Check object storage cluster health and capacity.",
+                "content": "Run read-only checks first.",
+                "triggers": ["storage", "bucket"],
+            },
+        ).json()
+        ex_id = existing["id"]
+
+        def fake_classify_update(_settings, _raw, domain, _stype, _thint, similar_assets, namespace="global"):
+            seen_similar.extend(similar_assets)
+            return {
+                "action": "UPDATE",
+                "target_id": ex_id,
+                "namespace": namespace,
+                "type": "skill",
+                "domain": domain,
+                "title": "Skill: object-store-ops",
+                "summary": "Use when inspecting object storage cluster health, capacity, or access logs.",
+                "content": "Run read-only checks first; check access log UTC timestamps.",
+                "tags": ["storage", "skill"],
+                "triggers": ["storage", "bucket", "UTC"],
+                "reason": "Merged cross-domain submission into existing storage skill",
+            }
+
+        monkeypatch.setattr(worker_mod, "classify_by_ai", fake_classify_update)
+
+        sub = client.post(
+            "/api/inbox",
+            json={
+                "namespace": "global",
+                "domain": "global",
+                "raw_content": "storage check supplement: access log timestamps are UTC, convert +8 before reporting.",
+            },
+        ).json()
+        inbox_id = sub["item"]["id"]
+
+        deadline = time.time() + 5.0
+        merged = False
+        while time.time() < deadline:
+            items = client.get("/api/inbox").json()["items"]
+            cur = next((x for x in items if x["id"] == inbox_id), None)
+            if cur and cur["status"] == "done":
+                assert cur["result_asset_id"] == ex_id
+                assert cur["process_note"].startswith("UPDATE:")
+                merged = True
+                break
+            time.sleep(0.05)
+
+        assert merged
+        assert any(s["id"] == ex_id for s in seen_similar), "AI did not receive cross-domain candidate"
+        after = client.get(f"/api/assets/{ex_id}").json()
+        assert after["domain"] == "storage", "UPDATE must preserve existing specific domain"
+        assert "UTC" in after["content"]
+        assert client.get("/api/overview").json()["counts"]["active_assets"] == 1
+
+        # Also test ADD domain refinement when incoming domain is generic 'global'
+        def fake_classify_add(_settings, _raw, _domain, _stype, _thint, _sim, namespace="global"):
+            return {
+                "action": "ADD",
+                "target_id": None,
+                "namespace": namespace,
+                "type": "pitfall",
+                "domain": "devops",
+                "title": "Container timezone defaults to UTC",
+                "summary": "Set TZ explicitly when scheduling cron jobs inside containers.",
+                "content": "Set TZ=UTC or your local timezone in container env.",
+                "tags": ["devops"],
+                "triggers": ["timezone", "cron"],
+                "reason": "New pitfall; refined domain from global to devops",
+            }
+
+        monkeypatch.setattr(worker_mod, "classify_by_ai", fake_classify_add)
+        sub2 = client.post(
+            "/api/inbox",
+            json={
+                "namespace": "global",
+                "domain": "global",
+                "raw_content": "DevOps pitfall: container cron jobs default to UTC timezone.",
+            },
+        ).json()
+        inbox2_id = sub2["item"]["id"]
+
+        deadline = time.time() + 5.0
+        refined = False
+        while time.time() < deadline:
+            items = client.get("/api/inbox").json()["items"]
+            cur = next((x for x in items if x["id"] == inbox2_id), None)
+            if cur and cur["status"] == "done":
+                new_asset = client.get(f"/api/assets/{cur['result_asset_id']}").json()
+                assert new_asset["domain"] == "devops"
+                refined = True
+                break
+            time.sleep(0.05)
+        assert refined

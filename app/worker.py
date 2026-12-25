@@ -268,15 +268,27 @@ def classify_by_ai(
 ) -> Dict[str, Any]:
     existing_ctx = json.dumps(similar_assets, ensure_ascii=False, indent=2)
     system_prompt = (
-        "You are a context librarian for a shared developer AI hub (MCP Context Hub). "
+        "You are a strict context librarian and quality reviewer for a shared developer AI hub (MCP Context Hub). "
         "Classify the incoming note into one of: rule, skill, fact, decision, pitfall. "
-        "Compare it against existing active assets in the same namespace and domain and choose an action:\n"
-        "- ADD: genuinely new asset\n"
-        "- UPDATE: refines/enriches an existing asset (provide target_id from the given list)\n"
-        "- SUPERSEDE: contradicts/replaces an outdated asset (provide target_id; the old one will be archived)\n"
-        "- NOOP: duplicate or trivial noise (provide target_id if duplicate)\n"
-        "Return ONLY valid JSON with keys: action, target_id, type, title, summary, content, tags, triggers, reason. "
-        "Keep summary under 160 characters. Keep tags and triggers as short string arrays."
+        "Compare it against ALL existing active assets in the SAME namespace (even across different domains!) "
+        "and choose an action:\n"
+        "- ADD: genuinely new knowledge or skill\n"
+        "- UPDATE: refines, corrects, or enriches an existing asset (provide target_id from the given list; "
+        "keep the existing asset's specific domain unless clearly wrong)\n"
+        "- SUPERSEDE: contradicts or replaces an outdated asset (provide target_id; the old one will be archived)\n"
+        "- NOOP: duplicate, one-off chatter, or trivial noise (provide target_id if duplicate)\n\n"
+        "Skill format & quality review (when type='skill'):\n"
+        "- Ensure summary (<= 160 chars) states clearly WHEN to use this skill.\n"
+        "- Ensure triggers are concrete, high-signal Chinese/English keywords (CLI names, error messages, task intents).\n"
+        "- Structure content cleanly with prerequisites, actionable steps/commands, and pitfalls/verification.\n"
+        "- Do NOT strip useful commands; do strip conversational fluff or temporary log dumps.\n"
+        "- If the note pastes a large reusable script inline (> ~40 lines of code), note in `reason` that it "
+        "should be uploaded via /api/scripts instead of stuffed into LLM context.\n"
+        "- If you notice likely stale/deprecated references or missing key details, flag them clearly in `reason`.\n\n"
+        "Domain refinement:\n"
+        "- If incoming domain is 'global' but the note clearly belongs to a specific domain (e.g., matching an existing "
+        "asset's domain or a clear topic like backend/frontend/database/devops/infra/workflow), set `domain` accordingly.\n\n"
+        "Return ONLY valid JSON with keys: action, target_id, type, domain, title, summary, content, tags, triggers, reason."
     )
     user_prompt = (
         f"Namespace: {namespace}\n"
@@ -317,12 +329,13 @@ def classify_by_ai(
         action = "ADD"
     atype = parsed.get("type") if parsed.get("type") in VALID_ASSET_TYPES else (suggested_type or "fact")
 
+    refined_domain = str(parsed.get("domain") or domain or "global").strip()[:64] or (domain or "global")
     return {
         "action": action,
         "target_id": parsed.get("target_id"),
         "namespace": normalize_namespace(namespace),
         "type": atype,
-        "domain": domain or "global",
+        "domain": refined_domain,
         "title": str(parsed.get("title") or title_hint or "Untitled Note")[:255],
         "summary": str(parsed.get("summary") or "")[:500],
         "content": str(parsed.get("content") or raw_content),
@@ -449,8 +462,11 @@ class BackgroundWorker:
 
         plan: Dict[str, Any]
         if self.settings.ai_enabled and self.settings.ai_api_key:
+            # Search across the entire namespace (not locked to domain) so notes submitted
+            # under 'global' can still merge into existing domain-specific assets.
+            # Namespace ACL boundary remains strictly enforced via allowed_ns=[namespace].
             similar = self.search_index.search(
-                raw_content[:200], domain=domain, limit=5, allowed_ns=[namespace]
+                raw_content[:300], domain=None, limit=8, allowed_ns=[namespace]
             )
             try:
                 plan = classify_by_ai(
@@ -499,9 +515,11 @@ class BackgroundWorker:
                     existing
                     and existing.status == "active"
                     and (existing.namespace or "global") == namespace
-                    and existing.domain == domain
                 ):
                     existing.type = plan["type"]
+                    # Preserve an existing specific domain when merging from a generic submission
+                    if existing.domain == "global" and plan.get("domain") and plan["domain"] != "global":
+                        existing.domain = plan["domain"][:64]
                     existing.title = plan["title"]
                     existing.summary = plan["summary"]
                     existing.content = plan["content"]
@@ -511,31 +529,39 @@ class BackgroundWorker:
                     created_or_updated_asset = existing
                 else:
                     action = "ADD"
-                    guard_note = " [fallback ADD: target missing, archived, or cross-namespace/domain]"
+                    guard_note = " [fallback ADD: target missing, archived, or cross-namespace]"
 
             if action in {"ADD", "SUPERSEDE"}:
+                superseded_domain: Optional[str] = None
                 if action == "SUPERSEDE" and plan.get("target_id"):
                     old = db.get(Asset, plan["target_id"])
                     if (
                         old
                         and old.status == "active"
                         and (old.namespace or "global") == namespace
-                        and old.domain == domain
                     ):
                         old.status = "archived"
                         old.updated_at = now
                         archived_old_id = old.id
+                        superseded_domain = old.domain
                     else:
                         guard_note = (
-                            " [supersede target ignored: missing, archived, or cross-namespace/domain]"
+                            " [supersede target ignored: missing, archived, or cross-namespace]"
                         )
+
+                target_domain = domain
+                if domain == "global":
+                    if plan.get("domain") and plan["domain"] != "global":
+                        target_domain = plan["domain"][:64]
+                    elif superseded_domain and superseded_domain != "global":
+                        target_domain = superseded_domain
 
                 if action == "ADD" and not (self.settings.ai_enabled and self.settings.ai_api_key):
                     dup = db.execute(
                         select(Asset).where(
                             Asset.status == "active",
                             Asset.namespace == namespace,
-                            Asset.domain == domain,
+                            Asset.domain == target_domain,
                             Asset.title == plan["title"],
                         )
                     ).scalar_one_or_none()
@@ -553,7 +579,7 @@ class BackgroundWorker:
                         id=new_id(),
                         namespace=namespace,
                         type=plan["type"],
-                        domain=domain,
+                        domain=target_domain,
                         title=plan["title"],
                         summary=plan["summary"],
                         content=plan["content"],

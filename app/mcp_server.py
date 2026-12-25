@@ -137,7 +137,8 @@ TOOLS_SPEC: List[Dict[str, Any]] = [
         "name": "ctx_submit",
         "description": (
             "Submit a reusable conclusion, pitfall, architectural decision, rule, or script contract "
-            "to the inbox. Depending on INBOX_AUTO_INGEST, it is either queued automatically or awaits manual approval."
+            "to the inbox. If you already saw a similar active asset via ctx_search, note in raw_content whether "
+            "this refines or replaces it. Depending on INBOX_AUTO_INGEST, it is either queued automatically or awaits manual approval."
         ),
         "inputSchema": {
             "type": "object",
